@@ -17,7 +17,7 @@ namespace PharmacyAPI.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.3")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -538,6 +538,8 @@ namespace PharmacyAPI.Migrations
 
                     b.HasIndex("BrandId");
 
+                    b.HasIndex("IsDeleted", "CreatedAt");
+
                     b.ToTable("Products");
                 });
 
@@ -605,6 +607,8 @@ namespace PharmacyAPI.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("VisitedAt", "VisitorId");
+
+                    b.HasIndex("VisitorId", "VisitedAt");
 
                     b.ToTable("websiteVisits");
                 });

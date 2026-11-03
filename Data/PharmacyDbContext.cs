@@ -44,6 +44,13 @@ namespace PharmacyAPI.Data
                     x.VisitedAt,
                     x.VisitorId
                 });
+
+                // RecordVisit looks up one visitor within a date range.
+                entity.HasIndex(x => new
+                {
+                    x.VisitorId,
+                    x.VisitedAt
+                });
             });
             base.OnModelCreating(modelBuilder);
 
@@ -177,6 +184,14 @@ namespace PharmacyAPI.Data
                 {
                     x.ProductId,
                     x.OrderId
+                });
+
+            // Almost every product listing filters !IsDeleted and sorts by CreatedAt.
+            modelBuilder.Entity<Product>()
+                .HasIndex(x => new
+                {
+                    x.IsDeleted,
+                    x.CreatedAt
                 });
 
             // ============================================

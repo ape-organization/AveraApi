@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
@@ -8,6 +9,7 @@ using PharmacyAPI.Data;
 using PharmacyAPI.Models.Authentication;
 using PharmacyAPI.Services;
 using Prometheus;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Serialization;
 
@@ -58,8 +60,20 @@ builder.Services.AddScoped<IClientService, ClientService>();
 builder.Services.AddScoped<  IBrandService, BrandService>();
 builder.Services.AddHttpClient<IEmailService, EmailService>();
 
-//http request 
+//http request
 builder.Services.AddMemoryCache();
+
+// Compress JSON responses (product lists shrink several times over the wire).
+builder.Services.AddResponseCompression(opt =>
+{
+    opt.EnableForHttps = true;
+    opt.Providers.Add<BrotliCompressionProvider>();
+    opt.Providers.Add<GzipCompressionProvider>();
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(opt =>
+    opt.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(opt =>
+    opt.Level = CompressionLevel.Fastest);
 
 builder.Services.AddHttpClient<SmsIntegrationService>();
 // Swagger
@@ -111,21 +125,25 @@ builder.Services.AddAuthentication(options =>
         ClockSkew = TimeSpan.Zero
     };
 
+    // ILogger instead of Console.WriteLine: console writes are synchronous
+    // and serialized, and the success message ran on every authenticated request.
     options.Events = new JwtBearerEvents
     {
         OnAuthenticationFailed = context =>
         {
-            Console.WriteLine("AUTH FAILED: " + context.Exception.Message);
-            return Task.CompletedTask;
-        },
-        OnTokenValidated = context =>
-        {
-            Console.WriteLine("TOKEN VALIDATED SUCCESSFULLY");
+            context.HttpContext.RequestServices
+                .GetRequiredService<ILogger<Program>>()
+                .LogWarning("AUTH FAILED: {Message}", context.Exception.Message);
             return Task.CompletedTask;
         },
         OnChallenge = context =>
         {
-            Console.WriteLine("ON CHALLENGE ERROR: " + context.Error);
+            if (!string.IsNullOrEmpty(context.Error))
+            {
+                context.HttpContext.RequestServices
+                    .GetRequiredService<ILogger<Program>>()
+                    .LogWarning("ON CHALLENGE ERROR: {Error}", context.Error);
+            }
             return Task.CompletedTask;
         }
     };
@@ -162,16 +180,23 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseResponseCompression();
+
 app.UseSwagger();
 app.UseSwaggerUI();
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
 
+// Uploaded images get a new GUID file name on every upload/replace,
+// so a URL's content never changes and browsers can cache it long-term.
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider("/var/www/uploads"),
-    RequestPath = "/uploads"
+    RequestPath = "/uploads",
+    OnPrepareResponse = ctx =>
+        ctx.Context.Response.Headers.CacheControl =
+            "public, max-age=31536000, immutable"
 });
 
 app.UseCors("AllowCors");

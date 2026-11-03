@@ -134,11 +134,18 @@ namespace PharmacyAPI.Services
             if (filter != null)
                 orders = orders.Where(filter);
 
-            var ordersCount = await orders.CountAsync(cancellationToken);
+            // Count and sales in a single round trip.
+            var totals = await orders
+                .GroupBy(o => 1)
+                .Select(g => new
+                {
+                    Count = g.Count(),
+                    Sales = g.Sum(o => o.TotalAmount)
+                })
+                .FirstOrDefaultAsync(cancellationToken);
 
-            var sales = await orders.SumAsync(
-                o => o.TotalAmount,
-                cancellationToken);
+            var ordersCount = totals?.Count ?? 0;
+            var sales = totals?.Sales ?? 0m;
 
             var gain = await orders
                 .SelectMany(o => o.Items)
