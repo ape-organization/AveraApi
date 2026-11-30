@@ -1,46 +1,45 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using PharmacyAPI.Filters;
 using PharmacyAPI.Models.RequestsModels;
+using PharmacyAPI.Services.Interfaces;
 
-[ApiController]
-[Route("api/[controller]")]
-public class WebsiteVisitsController : ControllerBase
+namespace PharmacyAPI.Controllers
 {
-    private readonly WebsiteVisitService _service;
-
-    public WebsiteVisitsController(WebsiteVisitService service)
+    [ApiController]
+    [Route("api/[controller]")]
+    public class WebsiteVisitsController : ControllerBase
     {
-        _service = service;
-    }
+        private readonly IWebsiteVisitService _service;
 
-    [HttpPost]
-    [AllowAnonymous]
-    public async Task<IActionResult> RecordVisit(
-        [FromBody] WebsiteVisitDto request,
-        CancellationToken cancellationToken)
-    {
-        try
+        public WebsiteVisitsController(IWebsiteVisitService service)
+        {
+            _service = service;
+        }
+
+        [HttpPost]
+        [AllowAnonymous]
+        [EnableRateLimiting(RateLimitPolicies.Visits)]
+        public async Task<IActionResult> RecordVisit(
+            [FromBody] WebsiteVisitDto request,
+            CancellationToken cancellationToken)
         {
             await _service.RecordVisit(
                 request.VisitorId,
                 cancellationToken);
 
             return Ok();
-        } catch (Exception ex) {return BadRequest(ex); }
-    }
+        }
 
-    [HttpGet("monthly")]
-    [Authorize]
-    public async Task<ActionResult<List<MonthlyVisitorsDto>>> GetMonthlyVisitors(
-        [FromQuery] int months = 12,
-        CancellationToken cancellationToken = default)
-    {
-        try
+        [HttpGet("monthly")]
+        [Authorize]
+        public async Task<ActionResult<MonthlyVisitorsDto>> GetMonthlyVisitors(
+            CancellationToken cancellationToken = default)
         {
             var result = await _service.GetCurrentMonthVisitors(cancellationToken);
 
             return Ok(result);
         }
-        catch (Exception ex) { return BadRequest(ex); }
     }
 }

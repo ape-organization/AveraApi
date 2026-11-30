@@ -1,97 +1,115 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿using PharmacyAPI.Services.Interfaces;
 
-namespace PharmacyAPI.Services;
-
-public class ImageService
+namespace PharmacyAPI.Services
 {
-    private static readonly HashSet<string> AllowedExtensions =
-    [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".jfif"
-    ];
-
-    private readonly string _uploadPath;
-
-    public ImageService(IConfiguration configuration)
+    public class ImageService : IImageService
     {
-        _uploadPath = configuration["FileStorage:UploadPath"]
-            ?? "/var/www/uploads/E_Commerce";
-    }
+        private const string DefaultUploadPath = "/var/www/uploads/E_Commerce";
 
-    public async Task<string> SaveImageAsync(
-        IFormFile image,
-        string folder,
-        CancellationToken cancellationToken = default)
-    {
-        if (image == null || image.Length == 0)
-            throw new ArgumentException("الصوره مطلوبه");
+        // Public URL prefix that maps to _uploadPath (see UseStaticFiles in Program.cs).
+        private const string PublicUrlPrefix = "/uploads/E_Commerce/";
 
-        var extension = Path.GetExtension(image.FileName)
-            .ToLowerInvariant();
+        private static readonly HashSet<string> AllowedExtensions =
+        [
+            ".jpg",
+            ".jpeg",
+            ".png",
+            ".webp",
+            ".jfif"
+        ];
 
-        if (!AllowedExtensions.Contains(extension))
-            throw new ArgumentException("نوع الصوره ليس متوافر");
+        private readonly string _uploadPath;
+        private readonly ILogger<ImageService> _logger;
 
-        var folderPath = Path.Combine(
-            _uploadPath,
-            folder);
-
-        Directory.CreateDirectory(folderPath);
-        if (extension == ".jfif")
+        public ImageService(
+            IConfiguration configuration,
+            ILogger<ImageService> logger)
         {
-            extension = ".jpg";
+            _uploadPath = Path.GetFullPath(
+                    configuration["FileStorage:UploadPath"] ?? DefaultUploadPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            _logger = logger;
         }
 
-        var fileName = $"{Guid.NewGuid():N}{extension}";
-
-        var filePath = Path.Combine(
-            folderPath,
-            fileName);
-
-        // useAsync makes CopyToAsync do real async I/O instead of
-        // blocking a thread-pool thread on each write.
-        await using var stream = new FileStream(
-            filePath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: 81920,
-            useAsync: true);
-
-        await image.CopyToAsync(
-            stream,
-            cancellationToken);
-
-        return $"/uploads/E_Commerce/{folder}/{fileName}";
-    }
-    public void DeleteImage(string imageUrl)
-    {
-        try
+        public async Task<string> SaveImageAsync(
+            IFormFile image,
+            string folder,
+            CancellationToken cancellationToken = default)
         {
-            var relativePath = imageUrl
-                .TrimStart('/')
-                .Replace(
-                    "uploads/E_Commerce/",
-                    "",
-                    StringComparison.OrdinalIgnoreCase);
+            if (image == null || image.Length == 0)
+                throw new ArgumentException("الصوره مطلوبه");
 
-            var filePath = Path.Combine(
-                "/var/www/uploads/E_Commerce",
-                relativePath);
+            var extension = Path.GetExtension(image.FileName)
+                .ToLowerInvariant();
 
-            if (File.Exists(filePath))
+            if (!AllowedExtensions.Contains(extension))
+                throw new ArgumentException("نوع الصوره ليس متوافر");
+
+            if (extension == ".jfif")
+                extension = ".jpg";
+
+            var folderPath = Path.Combine(_uploadPath, folder);
+
+            Directory.CreateDirectory(folderPath);
+
+            var fileName = $"{Guid.NewGuid():N}{extension}";
+
+            var filePath = Path.Combine(folderPath, fileName);
+
+            // useAsync makes CopyToAsync do real async I/O instead of
+            // blocking a thread-pool thread on each write.
+            await using var stream = new FileStream(
+                filePath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                useAsync: true);
+
+            await image.CopyToAsync(stream, cancellationToken);
+
+            return $"{PublicUrlPrefix}{folder}/{fileName}";
+        }
+
+        public void DeleteImage(string? imageUrl)
+        {
+            if (string.IsNullOrWhiteSpace(imageUrl))
+                return;
+
+            try
             {
-                File.Delete(filePath);
+                var relativePath = imageUrl.StartsWith(
+                        PublicUrlPrefix,
+                        StringComparison.OrdinalIgnoreCase)
+                    ? imageUrl[PublicUrlPrefix.Length..]
+                    : imageUrl.TrimStart('/', '\\');
+
+                var filePath = Path.GetFullPath(
+                    Path.Combine(_uploadPath, relativePath));
+
+                // Never delete anything outside the upload folder
+                // (e.g. a crafted "../../" URL).
+                if (!filePath.StartsWith(
+                        _uploadPath + Path.DirectorySeparatorChar,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogWarning(
+                        "Refused to delete image outside upload folder: {ImageUrl}",
+                        imageUrl);
+
+                    return;
+                }
+
+                if (File.Exists(filePath))
+                    File.Delete(filePath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to delete image: {ImageUrl}",
+                    imageUrl);
             }
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine(
-                $"خطا في مسح الصوره '{imageUrl}': {ex.Message}");
-        }
     }
-
 }

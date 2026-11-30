@@ -1,8 +1,8 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PharmacyAPI.Models;
 using PharmacyAPI.Models.RequestsModels;
-using PharmacyAPI.Services;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Controllers
 {
@@ -31,19 +31,10 @@ namespace PharmacyAPI.Controllers
             GetBrands(
                 CancellationToken cancellationToken)
         {
-            try
-            {
-                var brands = await _brandService
-                    .GetBrands(cancellationToken);
+            var brands = await _brandService
+                .GetBrands(cancellationToken);
 
-                return Ok(brands);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(
-                    500,
-                    $"حدث خطأ أثناء استرجاع العلامات التجارية: {ex.Message}");
-            }
+            return Ok(brands);
         }
 
 
@@ -57,28 +48,19 @@ namespace PharmacyAPI.Controllers
                 int id,
                 CancellationToken cancellationToken)
         {
-            try
+            var brand = await _brandService
+                .GetBrand(
+                    id,
+                    cancellationToken);
+
+
+            if (brand is null)
             {
-                var brand = await _brandService
-                    .GetBrand(
-                        id,
-                        cancellationToken);
-
-
-                if (brand is null)
-                {
-                    return NotFound();
-                }
-
-
-                return Ok(brand);
+                return NotFound();
             }
-            catch (Exception ex)
-            {
-                return StatusCode(
-                    500,
-                    $"حدث خطأ أثناء استرجاع العلامة التجارية: {ex.Message}");
-            }
+
+
+            return Ok(brand);
         }
 
 
@@ -193,28 +175,19 @@ namespace PharmacyAPI.Controllers
                 int id,
                 CancellationToken cancellationToken)
         {
-            try
+            var result = await _brandService
+                .DeleteBrand(
+                    id,
+                    cancellationToken);
+
+
+            if (!result)
             {
-                var result = await _brandService
-                    .DeleteBrand(
-                        id,
-                        cancellationToken);
-
-
-                if (!result)
-                {
-                    return NotFound();
-                }
-
-
-                return NoContent();
+                return NotFound();
             }
-            catch (Exception ex)
-            {
-                return StatusCode(
-                    500,
-                    $"حدث خطأ أثناء حذف العلامة التجارية: {ex.Message}");
-            }
+
+
+            return NoContent();
         }
     }
 }

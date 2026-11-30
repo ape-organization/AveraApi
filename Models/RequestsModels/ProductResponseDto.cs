@@ -1,4 +1,6 @@
-﻿namespace PharmacyAPI.Models.RequestsModels
+using System.Text.Json.Serialization;
+
+namespace PharmacyAPI.Models.RequestsModels
 {
     public class ProductResponseDto
     {
@@ -12,7 +14,10 @@
         public string? DescriptionEn { get; set; }
 
         public decimal Price { get; set; }
-        public decimal ActualPrice { get; set; }
+        // Cost price: only sent to logged-in (admin) callers,
+        // see HideCostPriceFilter. Null = omitted from the JSON.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public decimal? ActualPrice { get; set; }
 
         public bool IsInStock { get; set; } = true;
 
@@ -36,6 +41,13 @@
         public int? CategoryId { get; set; }
         public List<SubCategoryResponseDto> SubCategories { get; set; }
             = new();
+
+        public ProductResponseDto WithoutCost()
+        {
+            var copy = (ProductResponseDto)MemberwiseClone();
+            copy.ActualPrice = null;
+            return copy;
+        }
     }
 
     public class SubProductResponseDto
@@ -49,7 +61,10 @@
    
 
         public decimal Price { get; set; }
-        public decimal ActualPrice { get; set; }
+        // Cost price: only sent to logged-in (admin) callers,
+        // see HideCostPriceFilter. Null = omitted from the JSON.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public decimal? ActualPrice { get; set; }
 
         public bool IsInStock { get; set; } = true;
 
@@ -59,10 +74,15 @@
 
         public string? ImageUrl { get; set; }
 
-        public BrandResponseDto? Brand { get; set; }    
+        public BrandResponseDto? Brand { get; set; }
         public int? BrandId { get; set; }
 
-     
+        public SubProductResponseDto WithoutCost()
+        {
+            var copy = (SubProductResponseDto)MemberwiseClone();
+            copy.ActualPrice = null;
+            return copy;
+        }
     }
     // =========================================================
     // BRAND RESPONSE

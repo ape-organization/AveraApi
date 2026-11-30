@@ -3,54 +3,13 @@ using PharmacyAPI.Data;
 using PharmacyAPI.Models;
 using PharmacyAPI.Models.RequestsModels;
 using PharmacyAPI.Models.Responses;
+using PharmacyAPI.Services.Interfaces;
 using System.Linq.Expressions;
 using System.Net;
 using System.Text;
 
 namespace PharmacyAPI.Services
 {
-    public interface IOrderService
-    {
-        Task<Order> CreateOrder(
-            CreateOrderDto dto,
-            CancellationToken cancellationToken = default);
-
-        Task<OrderDto?> GetOrder(
-            int id,
-            CancellationToken cancellationToken = default);
-
-        Task<PagedResponse<OrderDto>> GetOrders(
-            int page = 1,
-            int pageSize = 100,
-            int? orderId = null,
-            OrderStatus? status = null,
-            CancellationToken cancellationToken = default);
-
-        Task<List<OrderDto>> GetOrdersByClient(
-            int clientId,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> UpdateOrderStatus(
-            int id,
-            string status,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> CancelOrder(
-            int id,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> CompleteOrder(
-            int id,
-            CancellationToken cancellationToken = default);
-
-        // Dashboard
-        Task<DashboardStatsDto> GetCurrentMonthStats(
-            CancellationToken cancellationToken = default);
-
-        Task<DashboardStatsDto> GetTotalStats(
-            CancellationToken cancellationToken = default);
-    }
-
     public class OrderService : IOrderService
     {
         private const int MaxPageSize = 100;
@@ -61,7 +20,7 @@ namespace PharmacyAPI.Services
             " شكرا لتواصلكم مع Avera تم تاكيد طلبكم ";
 
         private readonly PharmacyDbContext _context;
-        private readonly SmsIntegrationService _smsService;
+        private readonly ISmsIntegrationService _smsService;
         private readonly IEmailService _emailService;
         private readonly ILogger<OrderService> _logger;
         private readonly string? _adminNotificationEmail;
@@ -69,7 +28,7 @@ namespace PharmacyAPI.Services
 
         public OrderService(
             PharmacyDbContext context,
-            SmsIntegrationService smsService,
+            ISmsIntegrationService smsService,
             IEmailService emailService,
             ILogger<OrderService> logger,
             IConfiguration configuration)
@@ -185,9 +144,20 @@ namespace PharmacyAPI.Services
                 .Select(x => x.ProductId)
                 .ToList();
 
+            // Only the columns pricing and the admin email need
+            // (skips the large description columns).
             var products = await _context.Products
                 .AsNoTracking()
                 .Where(p => productIds.Contains(p.Id) && !p.IsDeleted)
+                .Select(p => new Product
+                {
+                    Id = p.Id,
+                    NameAr = p.NameAr,
+                    Price = p.Price,
+                    ActualPrice = p.ActualPrice,
+                    DiscountPercentage = p.DiscountPercentage,
+                    IsInStock = p.IsInStock
+                })
                 .ToDictionaryAsync(p => p.Id, cancellationToken);
 
             if (products.Count != productIds.Count)
@@ -197,6 +167,14 @@ namespace PharmacyAPI.Services
 
                 throw new KeyNotFoundException(
                     $"المنتج {missingProductId} غير موجود.");
+            }
+
+            var outOfStock = products.Values.FirstOrDefault(p => !p.IsInStock);
+
+            if (outOfStock != null)
+            {
+                throw new InvalidOperationException(
+                    $"المنتج \"{outOfStock.NameAr}\" غير متوفر حاليا.");
             }
 
             // =================================================

@@ -1,17 +1,10 @@
-﻿
-using System.Net.Http.Headers;
+﻿using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using MailKit;
 using MimeKit;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Services
 {
-    public interface IEmailService
-    {
-        Task SendEmailAsync(string to, string subject, string body);
-    }
-
     public class EmailService : IEmailService
     {
         private readonly IConfiguration _configuration;

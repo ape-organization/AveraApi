@@ -1,50 +1,53 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using PharmacyAPI.Filters;
 using PharmacyAPI.Models.RequestsModels;
-using PharmacyAPI.Services;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    public class SmsController : Controller
+    public class SmsController : ControllerBase
     {
-        private readonly SmsIntegrationService _smsService;
+        private readonly ISmsIntegrationService _smsService;
+        private readonly ILogger<SmsController> _logger;
 
-        public SmsController(SmsIntegrationService smsService)
+        public SmsController(
+            ISmsIntegrationService smsService,
+            ILogger<SmsController> logger)
         {
             _smsService = smsService;
-        }
-        [HttpPost("verify-otp")]
-        public IActionResult VerifyOtp(SmsRequest request)
-        {
-            try
-            {
-                var result = _smsService.VerifyOtp(
-                    request.PhoneNumber,
-                    request.Otp);
-
-                if (!result.Success)
-                {
-                    return BadRequest(result);
-                }
-
-                return Ok(result);
-            }
-            catch (InvalidOperationException ex)
-            {
-                return BadRequest(new
-                {
-                    success = false,
-                    message = ex.Message
-                });
-            }
+            _logger = logger;
         }
 
         // ============================================================
-        // SEND OTP
+        // VERIFY OTP (public, used by the checkout)
+        // ============================================================
+
+        [HttpPost("verify-otp")]
+        [AllowAnonymous]
+        [EnableRateLimiting(RateLimitPolicies.Otp)]
+        public IActionResult VerifyOtp(SmsRequest request)
+        {
+            var result = _smsService.VerifyOtp(
+                request.PhoneNumber,
+                request.Otp);
+
+            if (!result.Success)
+                return BadRequest(result);
+
+            return Ok(result);
+        }
+
+        // ============================================================
+        // SEND OTP (public, used by the checkout)
         // ============================================================
 
         [HttpPost("send-otp")]
+        [AllowAnonymous]
+        [EnableRateLimiting(RateLimitPolicies.Otp)]
         public async Task<IActionResult> SendOtp(
             [FromBody] SmsRequest request,
             CancellationToken cancellationToken)
@@ -62,7 +65,8 @@ namespace PharmacyAPI.Controllers
                     data = result
                 });
             }
-            catch (InvalidOperationException ex)
+            // Cooldown ("please wait") and missing phone number.
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
                 return BadRequest(new
                 {
@@ -70,13 +74,18 @@ namespace PharmacyAPI.Controllers
                     message = ex.Message
                 });
             }
+            catch (HttpRequestException ex)
+            {
+                return ProviderFailed(ex);
+            }
         }
 
         // ============================================================
-        // SEND NORMAL MESSAGE
+        // SEND NORMAL MESSAGE (admin only: every SMS costs money)
         // ============================================================
 
         [HttpPost("send-message")]
+        [Authorize]
         public async Task<IActionResult> SendMessage(
             [FromBody] SmsRequest request,
             CancellationToken cancellationToken)
@@ -97,26 +106,21 @@ namespace PharmacyAPI.Controllers
             }
             catch (HttpRequestException ex)
             {
-                return StatusCode(
-                    StatusCodes.Status502BadGateway,
-                    new
-                    {
-                        success = false,
-                        message = "SMS provider request failed.",
-                        error = ex.Message
-                    });
+                return ProviderFailed(ex);
             }
         }
+
         // ============================================================
-        // Sms total  cost
+        // SMS TOTAL COST (admin dashboard)
         // ============================================================
 
         [HttpGet("cost")]
+        [Authorize]
         public async Task<IActionResult> GetTotalCost(CancellationToken cancellationToken)
         {
             try
             {
-                var result = await _smsService.getTotalCostAsync( cancellationToken);
+                var result = await _smsService.getTotalCostAsync(cancellationToken);
 
                 return Ok(new
                 {
@@ -125,29 +129,34 @@ namespace PharmacyAPI.Controllers
                     data = result
                 });
             }
-            catch (TimeoutException ex)
+            catch (TimeoutException)
             {
                 return StatusCode(
                     StatusCodes.Status504GatewayTimeout,
                     new
                     {
                         success = false,
-                        message = "SMS provider did not respond in time.",
-                        error = ex.Message
+                        message = "SMS provider did not respond in time."
                     });
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
             {
-                return StatusCode(
-                    StatusCodes.Status502BadGateway,
-                    new
-                    {
-                        success = false,
-                        message = "SMS provider request failed.",
-                        error = ex.Message
-                    });
+                return ProviderFailed(ex);
             }
         }
 
+        // Provider details go to the log, not to the client.
+        private ObjectResult ProviderFailed(Exception ex)
+        {
+            _logger.LogError(ex, "SMS provider request failed.");
+
+            return StatusCode(
+                StatusCodes.Status502BadGateway,
+                new
+                {
+                    success = false,
+                    message = "SMS provider request failed."
+                });
+        }
     }
 }

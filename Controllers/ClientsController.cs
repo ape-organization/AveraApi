@@ -1,6 +1,8 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using PharmacyAPI.Services;
+using Microsoft.AspNetCore.RateLimiting;
+using PharmacyAPI.Filters;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Controllers
 {
@@ -18,48 +20,50 @@ namespace PharmacyAPI.Controllers
         }
 
         // =====================================================
-        // GET CLIENT BY PHONE
+        // GET CLIENT BY PHONE (checkout autofill)
         // GET: api/clients/by-phone/01012345678
+        //
+        // Public, so it is rate limited per IP to stop anyone
+        // from enumerating phone numbers to harvest addresses.
         // =====================================================
 
         [HttpGet("by-phone/{phone}")]
         [AllowAnonymous]
+        [EnableRateLimiting(RateLimitPolicies.ClientLookup)]
         public async Task<IActionResult> GetByPhone(
             string phone,
             CancellationToken cancellationToken)
         {
-            try
+            if (string.IsNullOrWhiteSpace(phone))
             {
-                if (string.IsNullOrWhiteSpace(phone))
+                return BadRequest(new
                 {
-                    return BadRequest(new
-                    {
-                        message = "رقم الهاتف مطلوب"
-                    });
-                }
-
-                var client = await _clientService.GetByPhone(
-                    phone,
-                    cancellationToken);
-
-                if (client == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "العميل غير متوفر"
-                    });
-                }
-
-                return Ok(client);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
-                {
-                    message = "حدث خطأ أثناء معالجة الطلب",
-                    error = ex.Message
+                    message = "رقم الهاتف مطلوب"
                 });
             }
+
+            var client = await _clientService.GetByPhone(
+                phone,
+                cancellationToken);
+
+            if (client == null)
+            {
+                return NotFound(new
+                {
+                    message = "العميل غير متوفر"
+                });
+            }
+
+            // Only the fields the checkout form needs.
+            return Ok(new
+            {
+                client.Id,
+                client.Name,
+                client.PhoneNumber,
+                client.governorate,
+                client.Address,
+                client.Email
+            });
         }
     }
 }

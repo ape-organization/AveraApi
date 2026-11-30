@@ -7,10 +7,11 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using PharmacyAPI.Models.RequestsModels;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Services
 {
-    public class SmsIntegrationService
+    public class SmsIntegrationService : ISmsIntegrationService
     {
         private const int OtpLength = 6;
         private const int MaxAttempts = 5;

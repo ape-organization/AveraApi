@@ -1,19 +1,13 @@
-using Azure.Core;
-using Google.Authenticator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using PharmacyAPI.Data;
 using PharmacyAPI.Models;
 using PharmacyAPI.Models.Authentication;
 using PharmacyAPI.Models.RequestsModels;
 using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace PharmacyAPI.Controllers
 {
@@ -87,7 +81,7 @@ namespace PharmacyAPI.Controllers
                     RefreshToken = refreshToken
                 });
             }
-            catch (Exception ex)
+            catch
             {
                 return BadRequest(new
                 {
@@ -233,17 +227,31 @@ namespace PharmacyAPI.Controllers
 
 
         [HttpGet]
-        [AllowAnonymous]
-
-        //[Authorize]
-        //need edit to get user role too
-        public async Task<ActionResult<IEnumerable<ApplicationUser>>> GetUsers()
+        [Authorize]
+        public async Task<IActionResult> GetUsers()
         {
             try
             {
-                return await _context.Users.AsNoTracking().Where(user => user.IsActive == true).ToListAsync();
+                // Project to safe fields only: returning ApplicationUser directly
+                // exposed PasswordHash, SecurityStamp and RefreshToken.
+                var users = await _context.Users
+                    .AsNoTracking()
+                    .Where(user => user.IsActive)
+                    .Select(user => new
+                    {
+                        user.Id,
+                        user.UserName,
+                        user.Email,
+                        user.Name,
+                        user.position,
+                        user.PhoneNumber,
+                        user.IsActive
+                    })
+                    .ToListAsync();
+
+                return Ok(users);
             }
-             catch { return Unauthorized(); }
+            catch { return Unauthorized(); }
         }
 
         [HttpGet("{id}")]
@@ -266,10 +274,10 @@ namespace PharmacyAPI.Controllers
             return null;
         }
 
+        // Requires a logged-in user: without it anyone could create an Admin account.
         [HttpPost("addUser")]
-
-        // [Authorize]
-        public async Task<ActionResult<ApplicationUser>> CreateUser([FromBody]UserDto UserDto)
+        [Authorize]
+        public async Task<IActionResult> CreateUser([FromBody]UserDto UserDto)
         {
 
             try
@@ -320,7 +328,7 @@ namespace PharmacyAPI.Controllers
                     Message = user.Id,
                 });
             }
-            catch (Exception e)
+            catch
             {
                 return BadRequest(new
                 {
@@ -355,7 +363,7 @@ namespace PharmacyAPI.Controllers
                     Message = user.Id,
                 });
             }
-            catch (Exception e)
+            catch
             {
                 return BadRequest(new
                 {
@@ -376,7 +384,7 @@ namespace PharmacyAPI.Controllers
                 await userManager.UpdateAsync(user);
                 return NoContent();
             }
-            catch(Exception e)
+            catch
             {
                 return BadRequest();
             }

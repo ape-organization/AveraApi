@@ -1,9 +1,11 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PharmacyAPI.Data;
+using PharmacyAPI.Filters;
 using PharmacyAPI.Models.RequestsModels;
 using PharmacyAPI.Models.Responses;
-using PharmacyAPI.Services;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Controllers
 {
@@ -23,21 +25,10 @@ namespace PharmacyAPI.Controllers
         public async Task<ActionResult<DashboardStatsDto>> GetCurrentMonthStats(
      CancellationToken cancellationToken)
         {
-            try
-            {
-                var result = await _orderService.GetCurrentMonthStats(
-                    cancellationToken);
+            var result = await _orderService.GetCurrentMonthStats(
+                cancellationToken);
 
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
-                {
-                    message = "حدث خطأ أثناء جلب إحصائيات الشهر الحالي.",
-                    error = ex.Message
-                });
-            }
+            return Ok(result);
         }
 
 
@@ -45,21 +36,10 @@ namespace PharmacyAPI.Controllers
         public async Task<ActionResult<DashboardStatsDto>> GetTotalStats(
             CancellationToken cancellationToken)
         {
-            try
-            {
-                var result = await _orderService.GetTotalStats(
-                    cancellationToken);
+            var result = await _orderService.GetTotalStats(
+                cancellationToken);
 
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
-                {
-                    message = "حدث خطأ أثناء جلب الإحصائيات الإجمالية.",
-                    error = ex.Message
-                });
-            }
+            return Ok(result);
         }
         // =====================================================
         // CREATE ORDER
@@ -68,6 +48,7 @@ namespace PharmacyAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [EnableRateLimiting(RateLimitPolicies.CreateOrder)]
         public async Task<IActionResult> CreateOrder(
             [FromBody] CreateOrderDto dto,
             CancellationToken cancellationToken)
@@ -118,25 +99,14 @@ namespace PharmacyAPI.Controllers
          OrderStatus? status = null,
          CancellationToken cancellationToken = default)
         {
-            try
-            {
-                var result = await _orderService.GetOrders(
-                    page,
-                    pageSize,
-                    orderId,
-                    status,
-                    cancellationToken);
+            var result = await _orderService.GetOrders(
+                page,
+                pageSize,
+                orderId,
+                status,
+                cancellationToken);
 
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
-                {
-                    message = "حدث خطأ أثناء جلب الطلبات.",
-                    error = ex.Message
-                });
-            }
+            return Ok(result);
         }
 
         //   [HttpGet]
@@ -167,30 +137,19 @@ namespace PharmacyAPI.Controllers
             int id,
             CancellationToken cancellationToken)
         {
-            try
-            {
-                var order = await _orderService.GetOrder(
-                    id,
-                    cancellationToken);
+            var order = await _orderService.GetOrder(
+                id,
+                cancellationToken);
 
-                if (order == null)
-                {
-                    return NotFound(new
-                    {
-                        message = "الطلب غير موجود"
-                    });
-                }
-
-                return Ok(order);
-            }
-            catch (Exception ex)
+            if (order == null)
             {
-                return StatusCode(500, new
+                return NotFound(new
                 {
-                    message = "حدث خطأ أثناء جلب الطلب.",
-                    error = ex.Message
+                    message = "الطلب غير موجود"
                 });
             }
+
+            return Ok(order);
         }
 
         
@@ -206,24 +165,13 @@ namespace PharmacyAPI.Controllers
             int clientId,
             CancellationToken cancellationToken)
         {
-            try
-            {
-                var orders =
-                    await _orderService.GetOrdersByClient(
-                        clientId,
-                        cancellationToken);
+            var orders =
+                await _orderService.GetOrdersByClient(
+                    clientId,
+                    cancellationToken);
 
-                return Ok(orders);
-            }
+            return Ok(orders);
 
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
-                {
-                    message = "حدث خطأ أثناء جلب طلبات العميل.",
-                    error = ex.Message
-                });
-            }
         }
 
         // =====================================================

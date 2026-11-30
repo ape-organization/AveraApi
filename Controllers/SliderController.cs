@@ -1,8 +1,8 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PharmacyAPI.Models;
 using PharmacyAPI.Models.RequestsModels;
-using PharmacyAPI.Services;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Controllers
 {
@@ -32,19 +32,10 @@ namespace PharmacyAPI.Controllers
             GetSliders(
                 CancellationToken cancellationToken)
         {
-            try
-            {
-                var categories = await _sliderService
-                    .GetSliders(cancellationToken);
+            var categories = await _sliderService
+                .GetSliders(cancellationToken);
 
-                return Ok(categories);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(
-                    500,
-                    $"Internal server error: {ex.Message}");
-            }
+            return Ok(categories);
         }
 
 

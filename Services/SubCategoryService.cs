@@ -1,64 +1,22 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using PharmacyAPI.Data;
 using PharmacyAPI.Models;
 using PharmacyAPI.Models.RequestsModels;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Services
 {
-    public interface ISubCategoryService
-    {
-        Task<List<SubCategory>> GetAllAsync(
-            CancellationToken cancellationToken = default);
-
-        Task<SubCategoryDto?> GetByIdAsync(
-            int id,
-            CancellationToken cancellationToken = default);
-
-        Task<List<SubCategoryDto>> GetByCategoryIdAsync(
-            int categoryId,
-            CancellationToken cancellationToken = default);
-
-        Task<SubCategoryDto> CreateAsync(
-            CrudSubCategoryDto dto,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> UpdateAsync(
-            int id,
-            CrudSubCategoryDto dto,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> DeleteAsync(
-            int id,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> AddProductAsync(
-            int subCategoryId,
-            int productId,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> RemoveProductAsync(
-            int subCategoryId,
-            int productId,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> SetProductsAsync(
-            int subCategoryId,
-            List<int> productIds,
-            CancellationToken cancellationToken = default);
-    }
-
-
     public class SubCategoryService : ISubCategoryService
     {
         private readonly PharmacyDbContext _context;
+        private readonly ICatalogCache _cache;
 
-        private readonly ImageService _imageService;
         public SubCategoryService(
-            ImageService imageService,
-            PharmacyDbContext context)
+            PharmacyDbContext context,
+            ICatalogCache cache)
         {
-            _imageService = imageService;
             _context = context;
+            _cache = cache;
         }
 
 
@@ -66,14 +24,16 @@ namespace PharmacyAPI.Services
         // GET ALL
         // =====================================================
 
-        public async Task<List<SubCategory>> GetAllAsync(
+        public Task<List<SubCategory>> GetAllAsync(
             CancellationToken cancellationToken = default)
         {
-            return await _context.SubCategories
-                .AsNoTracking()
-                .Where(sc =>
-                    !sc.IsDeleted )
-              .ToListAsync(cancellationToken);
+            return _cache.GetOrCreateAsync(
+                "subcategories:all",
+                ct => _context.SubCategories
+                    .AsNoTracking()
+                    .Where(sc => !sc.IsDeleted)
+                    .ToListAsync(ct),
+                cancellationToken);
         }
 
 
@@ -227,6 +187,8 @@ namespace PharmacyAPI.Services
             await _context.SaveChangesAsync(
                 cancellationToken);
 
+            _cache.Invalidate();
+
 
             return new SubCategoryDto
             {
@@ -328,6 +290,8 @@ namespace PharmacyAPI.Services
             await _context.SaveChangesAsync(
                 cancellationToken);
 
+            _cache.Invalidate();
+
 
             return true;
         }
@@ -379,6 +343,8 @@ namespace PharmacyAPI.Services
 
             await _context.SaveChangesAsync(
                 cancellationToken);
+
+            _cache.Invalidate();
 
             return true;
         }
@@ -458,6 +424,8 @@ namespace PharmacyAPI.Services
             await _context.SaveChangesAsync(
                 cancellationToken);
 
+            _cache.Invalidate();
+
 
             return true;
         }
@@ -506,6 +474,8 @@ namespace PharmacyAPI.Services
 
             await _context.SaveChangesAsync(
                 cancellationToken);
+
+            _cache.Invalidate();
 
 
             return true;
@@ -596,6 +566,8 @@ namespace PharmacyAPI.Services
 
             await _context.SaveChangesAsync(
                 cancellationToken);
+
+            _cache.Invalidate();
 
 
             return true;

@@ -1,289 +1,233 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using PharmacyAPI.Data;
 using PharmacyAPI.Models;
 using PharmacyAPI.Models.RequestsModels;
 using PharmacyAPI.Models.Responses;
+using PharmacyAPI.Services.Interfaces;
 using System.Linq.Expressions;
 
 namespace PharmacyAPI.Services
 {
-    public interface IProductService
+    public class ProductService : IProductService
     {
-        Task<PagedResponse<ProductResponseDto>> GetProducts(
+        private const string ImageFolder = "products";
+        private const int PageSize = 50;
+
+        private readonly PharmacyDbContext _context;
+        private readonly IImageService _imageService;
+        private readonly ICatalogCache _cache;
+
+        public ProductService(
+            IImageService imageService,
+            PharmacyDbContext context,
+            ICatalogCache cache)
+        {
+            _imageService = imageService;
+            _context = context;
+            _cache = cache;
+        }
+
+        // Products visible in the store.
+        private IQueryable<Product> ActiveProducts =>
+            _context.Products
+                .AsNoTracking()
+                .Where(p => !p.IsDeleted);
+
+
+        // =====================================================
+        // RELATED PRODUCTS (same subcategory)
+        // =====================================================
+
+        public Task<List<SubProductResponseDto>> getProductsbySubCategory(
+            int subID,
+            int productID,
+            CancellationToken cancellationToken = default)
+        {
+            return _cache.GetOrCreateAsync(
+                $"products:related:{subID}:{productID}",
+                ct => ActiveProducts
+                    .Where(p =>
+                        p.Id != productID &&
+                        p.SubCategories.Any(sc => sc.Id == subID))
+                    .OrderByDescending(p => p.CreatedAt)
+                    .Take(30)
+                    .Select(MapProduct)
+                    .ToListAsync(ct),
+                cancellationToken);
+        }
+
+
+        // =====================================================
+        // NEW ARRIVALS
+        // =====================================================
+
+        public Task<List<SubProductResponseDto>> GetNewArrivalProducts(
+            CancellationToken cancellationToken = default)
+        {
+            return _cache.GetOrCreateAsync(
+                "products:new",
+                ct =>
+                {
+                    var fromDate = DateTime.UtcNow.AddMonths(-1);
+
+                    return ActiveProducts
+                        .Where(p => p.CreatedAt >= fromDate)
+                        .OrderByDescending(p => p.CreatedAt)
+                        .Take(50)
+                        .Select(MapProduct)
+                        .ToListAsync(ct);
+                },
+                cancellationToken);
+        }
+
+
+        // =====================================================
+        // GET PRODUCTS (paged, filtered)
+        // =====================================================
+
+        public Task<PagedResponse<ProductResponseDto>> GetProducts(
             int page = 1,
             int? categoryId = null,
             int? subCategoryId = null,
             int? brandId = null,
             bool? offers = null,
-            CancellationToken cancellationToken = default);
-
-        Task<ProductResponseDto?> GetProduct(
-            int id,
-            CancellationToken cancellationToken = default);
-
-        Task<ProductDto> CreateProduct(
-            ProductDto dto,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> UpdateProduct(
-            int id,
-            UpdateProductDto dto,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> DeleteProduct(
-            int id,
-            CancellationToken cancellationToken = default);
-
-        Task<bool> CheckProductExists(
-            string name,
-            CancellationToken cancellationToken = default);
-
-        Task<List<SubProductResponseDto>> GetDiscountedProducts(
-            CancellationToken cancellationToken = default);
-
-        Task<List<ProductResponseDto>> GetProductsByName(
-            string name,
-            CancellationToken cancellationToken = default);
-
-        Task<ProductResponseDto?> RemoveDiscount(
-            int id,
-            CancellationToken cancellationToken = default);
-
-        Task<List<ProductResponseDto>> GetProductsByIds(
-            List<int> productIds,
-            CancellationToken cancellationToken = default);
-        Task<List<SubProductResponseDto>> GetBestSellerProducts(
-    int count = 10,
-    CancellationToken cancellationToken = default);
-        Task<List<SubProductResponseDto>> GetNewArrivalProducts(
-    CancellationToken cancellationToken = default);
-        Task<List<SubProductResponseDto>> getProductsbySubCategory(int subID, int productID,
-            CancellationToken cancellationToken = default);
-        Task<List<ProductResponseDto>> GetAdminProducts(
-
-     CancellationToken cancellationToken = default);
-    }
-
-
-    public class ProductService : IProductService
-    {
-        private readonly PharmacyDbContext _context;
-        private readonly IWebHostEnvironment _environment;
-        private readonly ILogger<ProductService> _logger;
-        private readonly IConfiguration _configuration;
-        private readonly ImageService _imageService;
-        public ProductService(
-            ImageService imageService,
-            IConfiguration configuration,
-            PharmacyDbContext context,
-            IWebHostEnvironment environment,
-            ILogger<ProductService> logger)
-        {
-            _imageService = imageService;
-            _configuration = configuration;
-            _context = context;
-            _environment = environment;
-            _logger = logger;
-        }
-
-
-        //=========================================================
-        // get first same category products
-        //=========================================================
-        public async Task<List<SubProductResponseDto>> getProductsbySubCategory(int subID,int productID,
             CancellationToken cancellationToken = default)
-        {
-
-
-            return await _context.Products
-                .AsNoTracking()
-                .Where(p => !p.IsDeleted && p.Id != productID && p.SubCategories.Any(sc => sc.Id == subID))
-                .OrderByDescending(p => p.CreatedAt)
-                .Take(30)
-                .Select(MapProduct)
-                .ToListAsync(cancellationToken);
-        }
-
-
-
-        //new arrival 
-        public async Task<List<SubProductResponseDto>> GetNewArrivalProducts(
-    CancellationToken cancellationToken = default)
-        {
-            var fromDate = DateTime.UtcNow.AddMonths(-1);
-
-            return await _context.Products
-                .AsNoTracking()
-                .Where(p => !p.IsDeleted && p.CreatedAt >= fromDate)
-                .OrderByDescending(p => p.CreatedAt)
-                .Take(50)
-                .Select(MapProduct)
-                .ToListAsync(cancellationToken);
-        }
-
-        // =====================================================
-        // GET PRODUCTS
-        // =====================================================
-
-        public async Task<PagedResponse<ProductResponseDto>> GetProducts(
-     int page = 1,
-     int? categoryId = null,
-     int? subCategoryId = null,
-     int? brandId = null,
-     bool? offers = null,
-     CancellationToken cancellationToken = default)
         {
             page = Math.Max(page, 1);
 
-            const int pageSize = 50;
+            return _cache.GetOrCreateAsync(
+                $"products:list:{page}:{categoryId}:{subCategoryId}:{brandId}:{offers == true}",
+                ct => QueryProducts(page, categoryId, subCategoryId, brandId, offers, ct),
+                cancellationToken);
+        }
 
-            IQueryable<Product> query = _context.Products
-                .AsNoTracking()
-                .Where(p => !p.IsDeleted);
+        private async Task<PagedResponse<ProductResponseDto>> QueryProducts(
+            int page,
+            int? categoryId,
+            int? subCategoryId,
+            int? brandId,
+            bool? offers,
+            CancellationToken cancellationToken)
+        {
+            var query = ActiveProducts;
 
-            // =================================================
-            // FILTERS
-            // =================================================
-
+            // SubCategory has a global !IsDeleted query filter, so the
+            // navigation below already skips deleted subcategories.
             if (categoryId.HasValue)
             {
                 query = query.Where(p =>
-                    p.SubCategories.Any(sc =>
-                        !sc.IsDeleted &&
-                        sc.CategoryId == categoryId.Value));
+                    p.SubCategories.Any(sc => sc.CategoryId == categoryId.Value));
             }
 
             if (subCategoryId.HasValue)
             {
                 query = query.Where(p =>
-                    p.SubCategories.Any(sc =>
-                        !sc.IsDeleted &&
-                        sc.Id == subCategoryId.Value));
+                    p.SubCategories.Any(sc => sc.Id == subCategoryId.Value));
             }
 
             if (brandId.HasValue)
-            {
-                query = query.Where(p =>
-                    p.BrandId == brandId.Value);
-            }
+                query = query.Where(p => p.BrandId == brandId.Value);
 
             if (offers == true)
-            {
-                query = query.Where(p =>
-                    p.DiscountPercentage > 0);
-            }
+                query = query.Where(p => p.DiscountPercentage > 0);
 
-            // =================================================
-            // COUNT FILTERED PRODUCTS
-            // =================================================
+            var totalCount = await query.CountAsync(cancellationToken);
 
-            var totalCount = await query
-                .CountAsync(cancellationToken);
+            var totalPages = (int)Math.Ceiling(totalCount / (double)PageSize);
 
-            if (totalCount == 0)
-            {
-                return new PagedResponse<ProductResponseDto>
-                {
-                    Items = [],
-                    TotalCount = 0,
-                    Page = page,
-                    PageSize = pageSize,
-                    TotalPages = 0,
-                    HasMore = false
-                };
-            }
-
-            // =================================================
-            // CALCULATE PAGES
-            // =================================================
-
-            var totalPages =
-                (int)Math.Ceiling(
-                    totalCount / (double)pageSize);
-
-            // =================================================
-            // GET CURRENT PAGE
-            // =================================================
-
-            var products = await query
-                .OrderByDescending(p => p.CreatedAt)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .Select(MapAllProduct)
-                .ToListAsync(cancellationToken);
-
-            // =================================================
-            // RESPONSE
-            // =================================================
+            // Skip the second query when the page is empty anyway.
+            var products = page > totalPages
+                ? []
+                : await query
+                    .OrderByDescending(p => p.CreatedAt)
+                    .Skip((page - 1) * PageSize)
+                    .Take(PageSize)
+                    .Select(MapAllProduct)
+                    .ToListAsync(cancellationToken);
 
             return new PagedResponse<ProductResponseDto>
             {
                 Items = products,
                 TotalCount = totalCount,
                 Page = page,
-                PageSize = pageSize,
+                PageSize = PageSize,
                 TotalPages = totalPages,
                 HasMore = page < totalPages
             };
         }
 
 
+        // =====================================================
+        // ADMIN PRODUCTS (always fresh, not cached)
+        // =====================================================
 
-        public async Task<List<ProductResponseDto>> GetAdminProducts(
-  
-     CancellationToken cancellationToken = default)
+        public Task<List<ProductResponseDto>> GetAdminProducts(
+            CancellationToken cancellationToken = default)
         {
-            return await _context.Products
-                .AsNoTracking()
-                .Where(p => !p.IsDeleted)
+            return ActiveProducts
                 .OrderByDescending(p => p.CreatedAt)
                 .Select(MapAllProduct)
                 .ToListAsync(cancellationToken);
         }
 
 
-        public async Task<ProductResponseDto?> GetProduct(
+        // =====================================================
+        // GET PRODUCT BY ID
+        // =====================================================
+
+        public Task<ProductResponseDto?> GetProduct(
             int id,
             CancellationToken cancellationToken = default)
         {
-            return await _context.Products
-                .AsNoTracking()
-                .Where(p =>
-                    p.Id == id &&
-                    !p.IsDeleted)
-                .Select(MapAllProduct)
-                .FirstOrDefaultAsync(cancellationToken);
+            return _cache.GetOrCreateAsync(
+                $"products:one:{id}",
+                ct => ActiveProducts
+                    .Where(p => p.Id == id)
+                    .Select(MapAllProduct)
+                    .FirstOrDefaultAsync(ct),
+                cancellationToken);
         }
 
+
         // =====================================================
-        // GET PRODUCTS BY NAME
+        // SEARCH BY NAME
         // =====================================================
 
         public async Task<List<ProductResponseDto>> GetProductsByName(
-      string name,
-      CancellationToken cancellationToken = default)
+            string name,
+            CancellationToken cancellationToken = default)
         {
-            name = name.Trim();
+            name = name?.Trim() ?? string.Empty;
 
-            if (string.IsNullOrWhiteSpace(name))
-                return new List<ProductResponseDto>();
+            if (name.Length == 0)
+                return [];
 
-            return await _context.Products
-                .AsNoTracking()
+            // Escape LIKE wildcards so "%" or "_" typed by the user
+            // are matched literally instead of matching everything.
+            var pattern = "%" + EscapeLike(name) + "%";
+
+            return await ActiveProducts
                 .Where(p =>
-                    !p.IsDeleted &&
-                    (
-                        EF.Functions.Like(p.NameEn, $"%{name}%") ||
-                        EF.Functions.Like(p.NameAr, $"%{name}%")
-                    ))
-           .OrderByDescending(p => p.CreatedAt)
-                .Select(MapAllProduct).Take(20)
+                    EF.Functions.Like(p.NameEn, pattern, LikeEscape) ||
+                    EF.Functions.Like(p.NameAr, pattern, LikeEscape))
+                .OrderByDescending(p => p.CreatedAt)
+                .Take(20)
+                .Select(MapAllProduct)
                 .ToListAsync(cancellationToken);
         }
 
+        private const string LikeEscape = "\\";
+
+        private static string EscapeLike(string value) =>
+            value
+                .Replace(LikeEscape, LikeEscape + LikeEscape)
+                .Replace("%", LikeEscape + "%")
+                .Replace("_", LikeEscape + "_")
+                .Replace("[", LikeEscape + "[");
+
 
         // =====================================================
-        // GET PRODUCTS BY IDS
+        // GET PRODUCTS BY IDS (cart)
         // =====================================================
 
         public async Task<List<ProductResponseDto>> GetProductsByIds(
@@ -291,66 +235,75 @@ namespace PharmacyAPI.Services
             CancellationToken cancellationToken = default)
         {
             if (productIds == null || productIds.Count == 0)
-                return new List<ProductResponseDto>();
+                return [];
 
+            // Capped so a huge payload can't produce a huge IN (...) query.
             var ids = productIds
                 .Where(id => id > 0)
                 .Distinct()
+                .Take(200)
                 .ToList();
 
             if (ids.Count == 0)
-                return new List<ProductResponseDto>();
+                return [];
 
-            return await _context.Products
-                .AsNoTracking()
-                .Where(p =>
-                    ids.Contains(p.Id) &&
-                    !p.IsDeleted)
+            return await ActiveProducts
+                .Where(p => ids.Contains(p.Id))
                 .OrderByDescending(p => p.CreatedAt)
                 .Select(MapAllProduct)
                 .ToListAsync(cancellationToken);
         }
 
+
         // =====================================================
-        // GET DISCOUNTED PRODUCTS
+        // DISCOUNTED PRODUCTS
         // =====================================================
 
-        public async Task<List<SubProductResponseDto>> GetDiscountedProducts(
+        public Task<List<SubProductResponseDto>> GetDiscountedProducts(
             CancellationToken cancellationToken = default)
         {
-            return await _context.Products
-                .AsNoTracking()
-                .Where(p =>
-                    !p.IsDeleted &&
-                    p.DiscountPercentage > 0)
-                .OrderByDescending(p => p.CreatedAt)
-                .Select(MapProduct)
-                .ToListAsync(cancellationToken);
+            return _cache.GetOrCreateAsync(
+                "products:discounted",
+                ct => ActiveProducts
+                    .Where(p => p.DiscountPercentage > 0)
+                    .OrderByDescending(p => p.CreatedAt)
+                    .Select(MapProduct)
+                    .ToListAsync(ct),
+                cancellationToken);
         }
 
+
         // =====================================================
-        // GET BEST SELLER PRODUCTS
+        // BEST SELLERS
         // =====================================================
 
-        public async Task<List<SubProductResponseDto>> GetBestSellerProducts(
-    int count = 10,
-    CancellationToken cancellationToken = default)
+        public Task<List<SubProductResponseDto>> GetBestSellerProducts(
+            int count = 10,
+            CancellationToken cancellationToken = default)
         {
             count = Math.Clamp(count, 1, 100);
 
+            return _cache.GetOrCreateAsync(
+                $"products:best:{count}",
+                ct => QueryBestSellers(count, ct),
+                cancellationToken);
+        }
+
+        private async Task<List<SubProductResponseDto>> QueryBestSellers(
+            int count,
+            CancellationToken cancellationToken)
+        {
             var fromDate = DateTime.UtcNow.AddMonths(-2);
 
+            // Rank by number of distinct confirmed orders.
             var bestSellerIds = await _context.OrderItems
                 .AsNoTracking()
                 .Where(oi =>
-                    !oi.Product.IsDeleted && oi.Product.IsInStock &&
+                    !oi.Product.IsDeleted &&
+                    oi.Product.IsInStock &&
                     oi.Order.Status == OrderStatus.Confirmed &&
                     oi.Order.OrderDate >= fromDate)
-                .Select(oi => new
-                {
-                    oi.ProductId,
-                    oi.OrderId
-                })
+                .Select(oi => new { oi.ProductId, oi.OrderId })
                 .Distinct()
                 .GroupBy(x => x.ProductId)
                 .Select(g => new
@@ -361,40 +314,26 @@ namespace PharmacyAPI.Services
                 .OrderByDescending(x => x.OrderCount)
                 .ThenBy(x => x.ProductId)
                 .Take(count)
+                .Select(x => x.ProductId)
                 .ToListAsync(cancellationToken);
 
             if (bestSellerIds.Count == 0)
                 return [];
 
-            var productIds = bestSellerIds
-                .Select(x => x.ProductId)
-                .ToList();
-
-            var products = await _context.Products
-                .AsNoTracking()
-                .Where(p =>
-                    productIds.Contains(p.Id) &&
-                    !p.IsDeleted &&
-                    p.IsInStock)
+            var products = await ActiveProducts
+                .Where(p => bestSellerIds.Contains(p.Id) && p.IsInStock)
                 .Select(MapProduct)
                 .ToListAsync(cancellationToken);
 
-            // Ordered in memory by sales rank below, so no SQL ORDER BY needed.
-
-            var ranking = bestSellerIds
-                .Select((x, index) => new
-                {
-                    x.ProductId,
-                    Rank = index
-                })
-                .ToDictionary(x => x.ProductId, x => x.Rank);
+            // Keep the sales ranking order.
+            var rank = bestSellerIds
+                .Select((id, index) => (id, index))
+                .ToDictionary(x => x.id, x => x.index);
 
             return products
-                .OrderBy(p => ranking[p.Id])
+                .OrderBy(p => rank[p.Id])
                 .ToList();
         }
-
-
 
 
         // =====================================================
@@ -429,42 +368,13 @@ namespace PharmacyAPI.Services
             if (dto == null)
                 throw new ArgumentNullException(nameof(dto));
 
-            // =================================================
-            // VALIDATION
-            // =================================================
-
-            if (string.IsNullOrWhiteSpace(dto.NameEn))
-                throw new InvalidOperationException(
-                    "الاسم بالانجليزيه مطلوب");
-
-            if (string.IsNullOrWhiteSpace(dto.NameAr))
-                throw new InvalidOperationException(
-                    "الاسم بالعربية مطلوب");
-
-            if (dto.Price < 0)
-                throw new InvalidOperationException(
-                    "السعر لا يمكن ان يكون بالسالب");
-
-            if (dto.StockQuantity < 0)
-                throw new InvalidOperationException(
-                    "الكميه لا يمكن ان تكون اقل من الصفر");
-
-            if (dto.DiscountPercentage < 0 ||
-                dto.DiscountPercentage > 100)
-            {
-                throw new InvalidOperationException(
-                    "النسبه يجب ان تكون من 0 الي 100");
-            }
-
-            // to check if the actual price is greater than the price after discount
-            var discountedPrice =
-    dto.Price -
-    (dto.Price * dto.DiscountPercentage / 100);
-            if (dto.ActualPrice> discountedPrice)
-            {
-                throw new InvalidOperationException(
-                    "السعر الفعلي يجب ان يكون اقل من السعر بعد الخصم");
-            }
+            ValidateProduct(
+                dto.NameEn,
+                dto.NameAr,
+                dto.Price,
+                dto.ActualPrice,
+                dto.StockQuantity,
+                dto.DiscountPercentage);
 
             var nameEn = dto.NameEn.Trim();
 
@@ -486,41 +396,11 @@ namespace PharmacyAPI.Services
                     "منتج بنفس الاسم بالانجليزيه موجود من قبل ");
             }
 
-            // =================================================
-            // CHECK BRAND
-            // =================================================
+            await EnsureBrandExistsAsync(dto.BrandId, cancellationToken);
 
-            var brandExists = await _context.Brand
-                .AsNoTracking()
-                .AnyAsync(
-                    b =>
-                        b.Id == dto.BrandId &&
-                        !b.IsDeleted,
-                    cancellationToken);
-
-            if (!brandExists)
-                throw new KeyNotFoundException("العلامه التجارية غير متوفره");
-
-            // =================================================
-            // CHECK SUBCATEGORIES
-            // =================================================
-
-            var subCategoryIds = dto.SubCategoryIds
-                .Where(id => id > 0)
-                .Distinct()
-                .ToList();
-
-            var subCategories = await _context.SubCategories
-                .Where(sc =>
-                    subCategoryIds.Contains(sc.Id) &&
-                    !sc.IsDeleted)
-                .ToListAsync(cancellationToken);
-
-            if (subCategories.Count != subCategoryIds.Count)
-            {
-                throw new KeyNotFoundException(
-                    "واحده او اكتر من الفئات الفرعيه متوفره");
-            }
+            var subCategories = await LoadSubCategoriesAsync(
+                dto.SubCategoryIds,
+                cancellationToken);
 
             // =================================================
             // IMAGE
@@ -533,7 +413,8 @@ namespace PharmacyAPI.Services
                 if (dto.Image != null)
                 {
                     imageUrl = await _imageService.SaveImageAsync(
-                        dto.Image,"products",
+                        dto.Image,
+                        ImageFolder,
                         cancellationToken);
                 }
 
@@ -546,15 +427,8 @@ namespace PharmacyAPI.Services
                     NameEn = nameEn,
                     NameAr = dto.NameAr.Trim(),
 
-                    DescriptionEn =
-                        string.IsNullOrWhiteSpace(dto.DescriptionEn)
-                            ? null
-                            : dto.DescriptionEn.Trim(),
-
-                    DescriptionAr =
-                        string.IsNullOrWhiteSpace(dto.DescriptionAr)
-                            ? null
-                            : dto.DescriptionAr.Trim(),
+                    DescriptionEn = NormalizeOptional(dto.DescriptionEn),
+                    DescriptionAr = NormalizeOptional(dto.DescriptionAr),
 
                     Price = dto.Price,
                     ActualPrice = dto.ActualPrice,
@@ -575,6 +449,8 @@ namespace PharmacyAPI.Services
 
                 await _context.SaveChangesAsync(cancellationToken);
 
+                _cache.Invalidate();
+
                 // =================================================
                 // RETURN DTO
                 // =================================================
@@ -589,7 +465,7 @@ namespace PharmacyAPI.Services
                 // Delete uploaded image if DB operation fails
                 if (!string.IsNullOrWhiteSpace(imageUrl))
                 {
-                    DeleteImage(imageUrl);
+                    _imageService.DeleteImage(imageUrl);
                 }
 
                 throw;
@@ -608,41 +484,14 @@ namespace PharmacyAPI.Services
             if (dto == null)
                 throw new ArgumentNullException(nameof(dto));
 
-            // =================================================
-            // VALIDATION
-            // =================================================
+            ValidateProduct(
+                dto.NameEn,
+                dto.NameAr,
+                dto.Price,
+                dto.ActualPrice,
+                dto.StockQuantity,
+                dto.DiscountPercentage);
 
-            if (string.IsNullOrWhiteSpace(dto.NameEn))
-                throw new InvalidOperationException(
-                    "الاسم بالانجليزيه مطلوب");
-
-            if (string.IsNullOrWhiteSpace(dto.NameAr))
-                throw new InvalidOperationException(
-                    "الاسم بالعربيه مطلوب");
-
-            if (dto.Price < 0)
-                throw new InvalidOperationException(
-                    "السعر لا يمكن ان يكون بالسالب");
-
-            if (dto.StockQuantity < 0)
-                throw new InvalidOperationException(
-                    "الكميه لا يمكن ان تكون اقل من الصفر");
-
-            if (dto.DiscountPercentage < 0 ||
-                dto.DiscountPercentage > 100)
-            {
-                throw new InvalidOperationException(
-                    "النسبه يجب ان تكون من 0 الي 100");
-            }
-            // to check if the actual price is greater than the price after discount
-            var discountedPrice =
-    dto.Price -
-    (dto.Price * dto.DiscountPercentage / 100);
-            if (dto.ActualPrice > discountedPrice)
-            {
-                throw new InvalidOperationException(
-                    "السعر الفعلي يجب ان يكون اقل من السعر بعد الخصم");
-            }
             var nameEn = dto.NameEn.Trim();
 
             // =================================================
@@ -679,41 +528,11 @@ namespace PharmacyAPI.Services
                     "منتج اخر بنفس الاسم الانجليزي موجود بالفعل ");
             }
 
-            // =================================================
-            // CHECK BRAND
-            // =================================================
+            await EnsureBrandExistsAsync(dto.BrandId, cancellationToken);
 
-            var brandExists = await _context.Brand
-                .AsNoTracking()
-                .AnyAsync(
-                    b =>
-                        b.Id == dto.BrandId &&
-                        !b.IsDeleted,
-                    cancellationToken);
-
-            if (!brandExists)
-                throw new KeyNotFoundException("العلامه الفرعيه غير متوفره");
-
-            // =================================================
-            // CHECK SUBCATEGORIES
-            // =================================================
-
-            var subCategoryIds = dto.SubCategoryIds
-                .Where(id => id > 0)
-                .Distinct()
-                .ToList();
-
-            var subCategories = await _context.SubCategories
-                .Where(sc =>
-                    subCategoryIds.Contains(sc.Id) &&
-                    !sc.IsDeleted)
-                .ToListAsync(cancellationToken);
-
-            if (subCategories.Count != subCategoryIds.Count)
-            {
-                throw new KeyNotFoundException(
-                    "واحد او اكتر من الفئات الفرعيه موجود");
-            }
+            var subCategories = await LoadSubCategoriesAsync(
+                dto.SubCategoryIds,
+                cancellationToken);
 
             // =================================================
             // IMAGE
@@ -727,7 +546,8 @@ namespace PharmacyAPI.Services
                 if (dto.Image != null)
                 {
                     newImageUrl = await _imageService.SaveImageAsync(
-                        dto.Image,"products",
+                        dto.Image,
+                        ImageFolder,
                         cancellationToken);
 
                     product.ImageUrl = newImageUrl;
@@ -740,15 +560,8 @@ namespace PharmacyAPI.Services
                 product.NameEn = nameEn;
                 product.NameAr = dto.NameAr.Trim();
                 
-                product.DescriptionEn =
-                    string.IsNullOrWhiteSpace(dto.DescriptionEn)
-                        ? null
-                        : dto.DescriptionEn.Trim();
-
-                product.DescriptionAr =
-                    string.IsNullOrWhiteSpace(dto.DescriptionAr)
-                        ? null
-                        : dto.DescriptionAr.Trim();
+                product.DescriptionEn = NormalizeOptional(dto.DescriptionEn);
+                product.DescriptionAr = NormalizeOptional(dto.DescriptionAr);
 
                 product.Price = dto.Price;
                 product.ActualPrice = dto.ActualPrice;
@@ -790,6 +603,8 @@ namespace PharmacyAPI.Services
 
                 await _context.SaveChangesAsync(cancellationToken);
 
+                _cache.Invalidate();
+
                 // Delete old image only after successful DB update
                 if (dto.Image != null)
                 {
@@ -799,7 +614,7 @@ namespace PharmacyAPI.Services
                         newImageUrl,
                         StringComparison.OrdinalIgnoreCase))
                     {
-                        DeleteImage(oldImageUrl);
+                        _imageService.DeleteImage(oldImageUrl);
                     }
                 }
 
@@ -810,7 +625,7 @@ namespace PharmacyAPI.Services
                 // Remove newly uploaded image if DB update failed
                 if (!string.IsNullOrWhiteSpace(newImageUrl))
                 {
-                    DeleteImage(newImageUrl);
+                    _imageService.DeleteImage(newImageUrl);
                 }
 
                 throw;
@@ -835,6 +650,8 @@ namespace PharmacyAPI.Services
             if (updated == 0)
                 return null;
 
+            _cache.Invalidate();
+
             return await GetProduct(id, cancellationToken);
         }
 
@@ -854,8 +671,96 @@ namespace PharmacyAPI.Services
                     s => s.SetProperty(p => p.IsDeleted, true),
                     cancellationToken);
 
-            return deleted > 0;
+            if (deleted == 0)
+                return false;
+
+            _cache.Invalidate();
+
+            return true;
         }
+
+        // =====================================================
+        // SHARED CREATE / UPDATE HELPERS
+        // =====================================================
+
+        private static void ValidateProduct(
+            string? nameEn,
+            string? nameAr,
+            decimal price,
+            decimal actualPrice,
+            int stockQuantity,
+            decimal discountPercentage)
+        {
+            if (string.IsNullOrWhiteSpace(nameEn))
+                throw new InvalidOperationException(
+                    "الاسم بالانجليزيه مطلوب");
+
+            if (string.IsNullOrWhiteSpace(nameAr))
+                throw new InvalidOperationException(
+                    "الاسم بالعربيه مطلوب");
+
+            if (price < 0)
+                throw new InvalidOperationException(
+                    "السعر لا يمكن ان يكون بالسالب");
+
+            if (stockQuantity < 0)
+                throw new InvalidOperationException(
+                    "الكميه لا يمكن ان تكون اقل من الصفر");
+
+            if (discountPercentage < 0 || discountPercentage > 100)
+                throw new InvalidOperationException(
+                    "النسبه يجب ان تكون من 0 الي 100");
+
+            // The cost price can't be higher than the selling price after discount.
+            var discountedPrice = price - (price * discountPercentage / 100);
+
+            if (actualPrice > discountedPrice)
+                throw new InvalidOperationException(
+                    "السعر الفعلي يجب ان يكون اقل من السعر بعد الخصم");
+        }
+
+        private async Task EnsureBrandExistsAsync(
+            int brandId,
+            CancellationToken cancellationToken)
+        {
+            var brandExists = await _context.Brand
+                .AsNoTracking()
+                .AnyAsync(
+                    b => b.Id == brandId && !b.IsDeleted,
+                    cancellationToken);
+
+            if (!brandExists)
+                throw new KeyNotFoundException("العلامه التجارية غير متوفره");
+        }
+
+        // Returns tracked subcategories so they can be linked to the product.
+        private async Task<List<SubCategory>> LoadSubCategoriesAsync(
+            List<int>? requestedIds,
+            CancellationToken cancellationToken)
+        {
+            var subCategoryIds = (requestedIds ?? [])
+                .Where(id => id > 0)
+                .Distinct()
+                .ToList();
+
+            if (subCategoryIds.Count == 0)
+                return [];
+
+            var subCategories = await _context.SubCategories
+                .Where(sc =>
+                    subCategoryIds.Contains(sc.Id) &&
+                    !sc.IsDeleted)
+                .ToListAsync(cancellationToken);
+
+            if (subCategories.Count != subCategoryIds.Count)
+                throw new KeyNotFoundException(
+                    "واحده او اكتر من الفئات الفرعيه غير متوفره");
+
+            return subCategories;
+        }
+
+        private static string? NormalizeOptional(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
         // =====================================================
         // PRODUCT DTO PROJECTION
@@ -932,120 +837,5 @@ namespace PharmacyAPI.Services
                     })
                     .ToList()
             };
-
-        // =====================================================
-        // SAVE IMAGE
-        // =====================================================
-
-    //    private async Task<string> SaveImage(
-    //        IFormFile image,
-    //        CancellationToken cancellationToken)
-    //    {
-    //        if (image.Length <= 0)
-    //            throw new InvalidOperationException(
-    //                "Invalid image.");
-
-    //        const long maxFileSize = 5 * 1024 * 1024;
-
-    //        if (image.Length > maxFileSize)
-    //            throw new InvalidOperationException(
-    //                "Image size cannot exceed 5 MB.");
-
-    //        var allowedExtensions = new[]
-    //        {
-    //            ".jpg",
-    //            ".jpeg",
-    //            ".png",
-    //            ".webp"
-    //        };
-
-    //        var extension =
-    //            Path.GetExtension(image.FileName)
-    //                .ToLowerInvariant();
-
-    //        if (!allowedExtensions.Contains(extension))
-    //        {
-    //            throw new InvalidOperationException(
-    //                "Only JPG, JPEG, PNG and WEBP images are allowed.");
-    //        }
-
-    //        //var imagesFolder = Path.Combine(
-    //        //    _environment.WebRootPath,
-    //        //    "images");
-    //        var imagesFolder = Path.Combine(
-    //_configuration["FileStorage:UploadPath"]!,
-    //"products");
-
-    //        Directory.CreateDirectory(imagesFolder);
-
-    //        var fileName =
-    //            $"{Guid.NewGuid():N}{extension}";
-
-    //        var filePath = Path.Combine(
-    //            imagesFolder,
-    //            fileName);
-
-    //        await using var stream = new FileStream(
-    //            filePath,
-    //            FileMode.CreateNew,
-    //            FileAccess.Write,
-    //            FileShare.None,
-    //            bufferSize: 64 * 1024,
-    //            useAsync: true);
-
-    //        await image.CopyToAsync(
-    //            stream,
-    //            cancellationToken);
-
-    //        //return $"/images/{fileName}";
-    //        return $"/uploads/E_Commerce/products/{fileName}";
-    //    }
-
-        // =====================================================
-        // DELETE IMAGE
-        // =====================================================
-
-        private void DeleteImage(string? imageUrl)
-        {
-            if (string.IsNullOrWhiteSpace(imageUrl))
-                return;
-
-            try
-            {
-                var fileName = Path.GetFileName(
-                    imageUrl);
-
-                if (string.IsNullOrWhiteSpace(fileName))
-                    return;
-
-
-                var imagesFolder = Path.Combine(
-    _configuration["FileStorage:UploadPath"]!,
-    "products");
-                //var imagesFolder = Path.Combine(
-                //    _environment.WebRootPath,
-                //    "images");
-
-                var filePath = Path.Combine(
-                    imagesFolder,
-                    fileName);
-
-
-
-
-
-                if (File.Exists(filePath))
-                {
-                    File.Delete(filePath);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    ex,
-                    "Failed to delete product image: {ImageUrl}",
-                    imageUrl);
-            }
-        }
     }
 }

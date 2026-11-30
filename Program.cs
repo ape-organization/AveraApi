@@ -1,13 +1,16 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using PharmacyAPI.Data;
+using PharmacyAPI.Filters;
 using PharmacyAPI.Models.Authentication;
 using PharmacyAPI.Services;
+using PharmacyAPI.Services.Interfaces;
 using Prometheus;
 using System.IO.Compression;
 using System.Text;
@@ -16,7 +19,11 @@ using System.Text.Json.Serialization;
 var builder = WebApplication.CreateBuilder(args);
 
 // Controllers
-builder.Services.AddControllers()
+builder.Services.AddControllers(opt =>
+    {
+        // Strip cost prices from product responses for anonymous callers.
+        opt.Filters.Add<HideCostPriceFilter>();
+    })
     .AddJsonOptions(opt => opt.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
 
 // EF Core
@@ -24,17 +31,6 @@ builder.Services.AddControllers()
 // constructing a new one (and its internal services) every time.
 builder.Services.AddDbContextPool<PharmacyDbContext>(opt =>
     opt.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
-// EF Core
-//builder.Services.AddDbContext<PharmacyDbContext>(opt =>
-//    opt.UseSqlServer(
-//        builder.Configuration.GetConnectionString("DefaultConnection"),
-//        sqlOptions =>
-//        {
-//            sqlOptions.EnableRetryOnFailure(
-//                maxRetryCount: 5,
-//                maxRetryDelay: TimeSpan.FromSeconds(10),
-//                errorNumbersToAdd: null);
-//        }));
 
 // Identity
 builder.Services.AddIdentity<ApplicationUser, ApplicationRole>(opt =>
@@ -48,20 +44,43 @@ builder.Services.AddIdentity<ApplicationUser, ApplicationRole>(opt =>
 builder.Services.AddScoped<JwtHandler>();
 
 
-//all services 
-builder.Services.AddScoped<ImageService>();
-builder.Services.AddScoped<WebsiteVisitService>();
-builder.Services.AddScoped<IProductService,ProductService>();
-builder.Services.AddScoped<ICategoryService,CategoryService>();
+// Catalog read cache: singleton so it is shared by all requests.
+builder.Services.AddSingleton<ICatalogCache, CatalogCache>();
+
+// Application services (interfaces live in Services/Interfaces)
+builder.Services.AddScoped<IImageService, ImageService>();
+builder.Services.AddScoped<IWebsiteVisitService, WebsiteVisitService>();
+builder.Services.AddScoped<IProductService, ProductService>();
+builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<ISubCategoryService, SubCategoryService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<ISliderService, SliderService>();
 builder.Services.AddScoped<IClientService, ClientService>();
-builder.Services.AddScoped<  IBrandService, BrandService>();
-builder.Services.AddHttpClient<IEmailService, EmailService>();
+builder.Services.AddScoped<IBrandService, BrandService>();
 
-//http request
+// Typed HttpClients
+builder.Services.AddHttpClient<IEmailService, EmailService>();
+builder.Services.AddHttpClient<ISmsIntegrationService, SmsIntegrationService>();
+
+// Shared by the OTP store and the SMS cost cache.
 builder.Services.AddMemoryCache();
+
+// Unhandled exceptions are logged and answered with a generic message
+// instead of leaking exception details to the client.
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
+
+// Per-IP limits on the abusable public endpoints (OTP, orders, ...).
+builder.Services.AddAppRateLimiting();
+
+// The API runs behind a reverse proxy: take the client IP from
+// X-Forwarded-For so rate limits apply per visitor, not to the proxy.
+builder.Services.Configure<ForwardedHeadersOptions>(opt =>
+{
+    opt.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    opt.KnownIPNetworks.Clear();
+    opt.KnownProxies.Clear();
+});
 
 // Compress JSON responses (product lists shrink several times over the wire).
 builder.Services.AddResponseCompression(opt =>
@@ -75,7 +94,6 @@ builder.Services.Configure<BrotliCompressionProviderOptions>(opt =>
 builder.Services.Configure<GzipCompressionProviderOptions>(opt =>
     opt.Level = CompressionLevel.Fastest);
 
-builder.Services.AddHttpClient<SmsIntegrationService>();
 // Swagger
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -105,7 +123,9 @@ builder.Services.AddCors(opt =>
 
 
 // JWT Authentication
-var key = Encoding.UTF8.GetBytes(builder.Configuration["JWTSettings:securityKey"]);
+var jwtSecurityKey = builder.Configuration["JWTSettings:securityKey"]
+    ?? throw new InvalidOperationException("JWTSettings:securityKey is not configured.");
+var key = Encoding.UTF8.GetBytes(jwtSecurityKey);
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -160,25 +180,30 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
-// this fro auto migration
+
+// Apply pending EF migrations on startup.
 using (var scope = app.Services.CreateScope())
 {
-    var services = scope.ServiceProvider;
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
 
     try
     {
-        var db = services.GetRequiredService<PharmacyDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<PharmacyDbContext>();
 
         await db.Database.MigrateAsync();
 
-        Console.WriteLine("Database migrations applied successfully.");
+        logger.LogInformation("Database migrations applied successfully.");
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"Database migration failed: {ex.Message}");
+        logger.LogCritical(ex, "Database migration failed.");
         throw;
     }
 }
+
+app.UseForwardedHeaders();
+
+app.UseExceptionHandler();
 
 app.UseResponseCompression();
 
@@ -204,6 +229,8 @@ app.UseCors("AllowCors");
 app.UseAuthentication();
 
 app.UseAuthorization();
+
+app.UseRateLimiter();
 
 app.UseHttpMetrics();
 

@@ -1,7 +1,7 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PharmacyAPI.Models.RequestsModels;
-using PharmacyAPI.Services;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Controllers
 {
@@ -29,21 +29,10 @@ namespace PharmacyAPI.Controllers
         public async Task<IActionResult> GetAll(
             CancellationToken cancellationToken)
         {
-            try
-            {
-                var result = await _service
-                    .GetAllAsync(cancellationToken);
+            var result = await _service
+                .GetAllAsync(cancellationToken);
 
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
-                {
-                    message = "حدث خطأ أثناء معالجة الطلب",
-                    error = ex.Message
-                });
-            }   
+            return Ok(result);   
         }
 
 
@@ -56,33 +45,22 @@ namespace PharmacyAPI.Controllers
             int id,
             CancellationToken cancellationToken)
         {
-            try
+            var result = await _service
+                .GetByIdAsync(
+                    id,
+                    cancellationToken);
+
+
+            if (result is null)
             {
-                var result = await _service
-                    .GetByIdAsync(
-                        id,
-                        cancellationToken);
-
-
-                if (result is null)
+                return NotFound(new
                 {
-                    return NotFound(new
-                    {
-                        message = "الفئات الفرعيه غير موجوده"
-                    });
-                }
-
-
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
-                {
-                    message = "حدث خطأ أثناء معالجة الطلب",
-                    error = ex.Message
+                    message = "الفئات الفرعيه غير موجوده"
                 });
             }
+
+
+            return Ok(result);
         }
 
 
@@ -95,23 +73,12 @@ namespace PharmacyAPI.Controllers
             int categoryId,
             CancellationToken cancellationToken)
         {
-            try
-            {
-                var result = await _service
-                    .GetByCategoryIdAsync(
-                        categoryId,
-                        cancellationToken);
+            var result = await _service
+                .GetByCategoryIdAsync(
+                    categoryId,
+                    cancellationToken);
 
-                return Ok(result);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
-                {
-                    message = "حدث خطأ أثناء معالجة الطلب",
-                    error = ex.Message
-                });
-            }
+            return Ok(result);
         }
 
 
@@ -251,32 +218,22 @@ namespace PharmacyAPI.Controllers
             int id,
             CancellationToken cancellationToken)
         {
-            try
+            var result = await _service
+                .DeleteAsync(
+                    id,
+                    cancellationToken);
+
+
+            if (!result)
             {
-                var result = await _service
-                    .DeleteAsync(
-                        id,
-                        cancellationToken);
-
-
-                if (!result)
+                return NotFound(new
                 {
-                    return NotFound(new
-                    {
-                        message = "الفئه الفرعيه غير موجوده"
-                    });
-                }
-
-
-                return NoContent();
-            }
-            catch(Exception ex)
-            {
-                return Conflict(new
-                {
-                    message = ex.Message
+                    message = "الفئه الفرعيه غير موجوده"
                 });
             }
+
+
+            return NoContent();
         }
 
 
@@ -333,34 +290,24 @@ namespace PharmacyAPI.Controllers
             int productId,
             CancellationToken cancellationToken)
         {
-            try
+            var result = await _service
+                .RemoveProductAsync(
+                    subCategoryId,
+                    productId,
+                    cancellationToken);
+
+
+            if (!result)
             {
-                var result = await _service
-                    .RemoveProductAsync(
-                        subCategoryId,
-                        productId,
-                        cancellationToken);
-
-
-                if (!result)
+                return NotFound(new
                 {
-                    return NotFound(new
-                    {
-                        message =
-                            "حدث خطا"
-                    });
-                }
-
-
-                return NoContent();
-            }
-            catch(Exception ex)
-            {
-                return Conflict(new
-                {
-                    message = ex.Message
+                    message =
+                        "حدث خطا"
                 });
             }
+
+
+            return NoContent();
         }
 
 

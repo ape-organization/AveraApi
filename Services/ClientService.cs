@@ -1,16 +1,10 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PharmacyAPI.Data;
 using PharmacyAPI.Models;
+using PharmacyAPI.Services.Interfaces;
 
 namespace PharmacyAPI.Services
 {
-    public interface IClientService
-    {
-        Task<Client?> GetByPhone(
-            string phone,
-            CancellationToken cancellationToken = default);
-    }
-
     public class ClientService : IClientService
     {
         private readonly PharmacyDbContext _context;
