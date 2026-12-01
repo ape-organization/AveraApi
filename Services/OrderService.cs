@@ -22,6 +22,8 @@ namespace PharmacyAPI.Services
         private readonly PharmacyDbContext _context;
         private readonly ISmsIntegrationService _smsService;
         private readonly IEmailService _emailService;
+        private readonly IStockService _stockService;
+        private readonly ICatalogCache _cache;
         private readonly ILogger<OrderService> _logger;
         private readonly string? _adminNotificationEmail;
         private readonly TimeZoneInfo _timeZone;
@@ -30,12 +32,16 @@ namespace PharmacyAPI.Services
             PharmacyDbContext context,
             ISmsIntegrationService smsService,
             IEmailService emailService,
+            IStockService stockService,
+            ICatalogCache cache,
             ILogger<OrderService> logger,
             IConfiguration configuration)
         {
             _context = context;
             _smsService = smsService;
             _emailService = emailService;
+            _stockService = stockService;
+            _cache = cache;
             _logger = logger;
 
             _adminNotificationEmail =
@@ -144,7 +150,14 @@ namespace PharmacyAPI.Services
                 .Select(x => x.ProductId)
                 .ToList();
 
-            // Only the columns pricing and the admin email need
+            // Lock the products until commit, so two orders can't
+            // both take the last pieces of the same product.
+            await using var dbTransaction =
+                await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            await _stockService.LockProducts(productIds, cancellationToken);
+
+            // Only the columns pricing, stock checks and the admin email need
             // (skips the large description columns).
             var products = await _context.Products
                 .AsNoTracking()
@@ -156,6 +169,7 @@ namespace PharmacyAPI.Services
                     Price = p.Price,
                     ActualPrice = p.ActualPrice,
                     DiscountPercentage = p.DiscountPercentage,
+                    StockQuantity = p.StockQuantity,
                     IsInStock = p.IsInStock
                 })
                 .ToDictionaryAsync(p => p.Id, cancellationToken);
@@ -175,6 +189,43 @@ namespace PharmacyAPI.Services
             {
                 throw new InvalidOperationException(
                     $"المنتج \"{outOfStock.NameAr}\" غير متوفر حاليا.");
+            }
+
+            // =================================================
+            // STOCK CHECKS
+            //
+            // StockQuantity is the max a customer may order of a
+            // product in one order (0 = no limit).
+            // =================================================
+
+            var remaining = await _stockService.GetRemaining(
+                productIds,
+                cancellationToken);
+
+            foreach (var requestedItem in requestedItems)
+            {
+                var product = products[requestedItem.ProductId];
+
+                if (product.StockQuantity > 0 &&
+                    requestedItem.Quantity > product.StockQuantity)
+                {
+                    throw new InvalidOperationException(
+                        $"الحد الاقصي لطلب المنتج \"{product.NameAr}\" هو {product.StockQuantity}.");
+                }
+
+                var available = remaining[requestedItem.ProductId];
+
+                if (available <= 0)
+                {
+                    throw new InvalidOperationException(
+                        $"المنتج \"{product.NameAr}\" غير متوفر حاليا.");
+                }
+
+                if (requestedItem.Quantity > available)
+                {
+                    throw new InvalidOperationException(
+                        $"المتاح من المنتج \"{product.NameAr}\" هو {available} فقط.");
+                }
             }
 
             // =================================================
@@ -245,8 +296,7 @@ namespace PharmacyAPI.Services
             // =================================================
             // CREATE ORDER
             //
-            // Client and order are saved in a single
-            // SaveChanges call, which EF runs in one transaction.
+            // Client, order and stock status are committed together.
             // =================================================
 
             var order = new Order
@@ -261,6 +311,16 @@ namespace PharmacyAPI.Services
             _context.Orders.Add(order);
 
             await _context.SaveChangesAsync(cancellationToken);
+
+            // Products that just sold out become out of stock.
+            var stockStatusChanged = await _stockService.RefreshStockStatus(
+                productIds,
+                cancellationToken);
+
+            await dbTransaction.CommitAsync(cancellationToken);
+
+            if (stockStatusChanged)
+                _cache.Invalidate();
 
             // Notify admin without delaying the response.
             _ = SendNewOrderEmailAsync(client, products, order);
@@ -492,9 +552,43 @@ namespace PharmacyAPI.Services
             if (order.Status == status)
                 return;
 
+            // Moving into or out of Cancelled changes the sold quantity,
+            // so the products' stock status must be refreshed with it.
+            var affectsStock =
+                order.Status == OrderStatus.Cancelled ||
+                status == OrderStatus.Cancelled;
+
+            if (!affectsStock)
+            {
+                order.Status = status;
+
+                await _context.SaveChangesAsync(cancellationToken);
+
+                return;
+            }
+
+            var productIds = await _context.OrderItems
+                .Where(i => i.OrderId == order.Id)
+                .Select(i => i.ProductId)
+                .ToListAsync(cancellationToken);
+
+            await using var dbTransaction =
+                await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            await _stockService.LockProducts(productIds, cancellationToken);
+
             order.Status = status;
 
             await _context.SaveChangesAsync(cancellationToken);
+
+            var stockStatusChanged = await _stockService.RefreshStockStatus(
+                productIds,
+                cancellationToken);
+
+            await dbTransaction.CommitAsync(cancellationToken);
+
+            if (stockStatusChanged)
+                _cache.Invalidate();
         }
 
         private static decimal RoundMoney(decimal value) =>

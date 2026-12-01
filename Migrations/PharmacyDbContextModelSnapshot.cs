@@ -559,6 +559,62 @@ namespace PharmacyAPI.Migrations
                     b.ToTable("Sliders");
                 });
 
+            modelBuilder.Entity("PharmacyAPI.Models.StockTransaction", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("SupplierName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("TransactionDate")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("StockTransactions");
+                });
+
+            modelBuilder.Entity("PharmacyAPI.Models.StockTransactionItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StockTransactionId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ProductId"), new[] { "Quantity" });
+
+                    b.HasIndex("StockTransactionId");
+
+                    b.ToTable("StockTransactionItems");
+                });
+
             modelBuilder.Entity("PharmacyAPI.Models.SubCategory", b =>
                 {
                     b.Property<int>("Id")
@@ -744,6 +800,25 @@ namespace PharmacyAPI.Migrations
                     b.Navigation("Brand");
                 });
 
+            modelBuilder.Entity("PharmacyAPI.Models.StockTransactionItem", b =>
+                {
+                    b.HasOne("PharmacyAPI.Models.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmacyAPI.Models.StockTransaction", "StockTransaction")
+                        .WithMany("Items")
+                        .HasForeignKey("StockTransactionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+
+                    b.Navigation("StockTransaction");
+                });
+
             modelBuilder.Entity("PharmacyAPI.Models.SubCategory", b =>
                 {
                     b.HasOne("PharmacyAPI.Models.Category", "Category")
@@ -803,6 +878,11 @@ namespace PharmacyAPI.Migrations
             modelBuilder.Entity("PharmacyAPI.Models.Product", b =>
                 {
                     b.Navigation("OrderItems");
+                });
+
+            modelBuilder.Entity("PharmacyAPI.Models.StockTransaction", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

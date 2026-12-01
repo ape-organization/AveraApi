@@ -57,6 +57,7 @@ builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<ISliderService, SliderService>();
 builder.Services.AddScoped<IClientService, ClientService>();
 builder.Services.AddScoped<IBrandService, BrandService>();
+builder.Services.AddScoped<IStockService, StockService>();
 
 // Typed HttpClients
 builder.Services.AddHttpClient<IEmailService, EmailService>();

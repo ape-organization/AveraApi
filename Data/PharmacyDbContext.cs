@@ -25,6 +25,8 @@ namespace PharmacyAPI.Data
         public DbSet<Client> Clients { get; set; } = null!;
         public DbSet<SubCategory> SubCategories { get; set; } = null!;
         public DbSet<Brand> Brand { get; set; }
+        public DbSet<StockTransaction> StockTransactions { get; set; } = null!;
+        public DbSet<StockTransactionItem> StockTransactionItems { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -144,6 +146,40 @@ namespace PharmacyAPI.Data
                 .WithOne(i => i.Product)
                 .HasForeignKey(i => i.ProductId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+
+            // ============================================
+            // StockTransaction -> Items
+            // ============================================
+
+            modelBuilder.Entity<StockTransaction>()
+                .HasMany(t => t.Items)
+                .WithOne(i => i.StockTransaction)
+                .HasForeignKey(i => i.StockTransactionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<StockTransaction>()
+                .Property(t => t.SupplierName)
+                .HasMaxLength(200);
+
+            modelBuilder.Entity<StockTransaction>()
+                .Property(t => t.Notes)
+                .HasMaxLength(1000);
+
+            modelBuilder.Entity<StockTransactionItem>()
+                .HasOne(i => i.Product)
+                .WithMany()
+                .HasForeignKey(i => i.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<StockTransactionItem>()
+                .Property(i => i.UnitCost)
+                .HasPrecision(18, 2);
+
+            // Remaining-stock query sums quantities per product.
+            modelBuilder.Entity<StockTransactionItem>()
+                .HasIndex(i => i.ProductId)
+                .IncludeProperties(i => i.Quantity);
 
 
             // ============================================

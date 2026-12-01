@@ -736,7 +736,7 @@
     "Parameters": [],
     "ReturnTypes": [
       {
-        "Type": "PharmacyAPI.Models.Responses.PagedResponse\u00601[[PharmacyAPI.Models.RequestsModels.ProductResponseDto, PharmacyAPI, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null]]",
+        "Type": "System.Collections.Generic.List\u00601[[PharmacyAPI.Models.RequestsModels.ProductResponseDto, PharmacyAPI, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null]]",
         "MediaTypes": [
           "text/plain",
           "application/json",
@@ -1218,17 +1218,7 @@
     "IsController": true,
     "Order": 0,
     "Parameters": [],
-    "ReturnTypes": [
-      {
-        "Type": "System.Collections.Generic.IEnumerable\u00601[[PharmacyAPI.Models.Authentication.ApplicationUser, PharmacyAPI, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null]]",
-        "MediaTypes": [
-          "text/plain",
-          "application/json",
-          "text/json"
-        ],
-        "StatusCode": 200
-      }
-    ]
+    "ReturnTypes": []
   },
   {
     "ContainingType": "PharmacyAPI.Controllers.UsersController",
@@ -1286,17 +1276,7 @@
         "IsRequired": true
       }
     ],
-    "ReturnTypes": [
-      {
-        "Type": "PharmacyAPI.Models.Authentication.ApplicationUser",
-        "MediaTypes": [
-          "text/plain",
-          "application/json",
-          "text/json"
-        ],
-        "StatusCode": 200
-      }
-    ]
+    "ReturnTypes": []
   },
   {
     "ContainingType": "PharmacyAPI.Controllers.UsersController",
@@ -1347,7 +1327,7 @@
     "ReturnTypes": []
   },
   {
-    "ContainingType": "WebsiteVisitsController",
+    "ContainingType": "PharmacyAPI.Controllers.WebsiteVisitsController",
     "Method": "RecordVisit",
     "RelativePath": "api/WebsiteVisits",
     "HttpMethod": "POST",
@@ -1363,22 +1343,16 @@
     "ReturnTypes": []
   },
   {
-    "ContainingType": "WebsiteVisitsController",
+    "ContainingType": "PharmacyAPI.Controllers.WebsiteVisitsController",
     "Method": "GetMonthlyVisitors",
     "RelativePath": "api/WebsiteVisits/monthly",
     "HttpMethod": "GET",
     "IsController": true,
     "Order": 0,
-    "Parameters": [
-      {
-        "Name": "months",
-        "Type": "System.Int32",
-        "IsRequired": false
-      }
-    ],
+    "Parameters": [],
     "ReturnTypes": [
       {
-        "Type": "System.Collections.Generic.List\u00601[[PharmacyAPI.Models.RequestsModels.MonthlyVisitorsDto, PharmacyAPI, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null]]",
+        "Type": "PharmacyAPI.Models.RequestsModels.MonthlyVisitorsDto",
         "MediaTypes": [
           "text/plain",
           "application/json",
