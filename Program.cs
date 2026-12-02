@@ -10,6 +10,7 @@ using PharmacyAPI.Data;
 using PharmacyAPI.Filters;
 using PharmacyAPI.Models.Authentication;
 using PharmacyAPI.Services;
+using PharmacyAPI.Services.Forecasting;
 using PharmacyAPI.Services.Interfaces;
 using Prometheus;
 using System.IO.Compression;
@@ -58,6 +59,9 @@ builder.Services.AddScoped<ISliderService, SliderService>();
 builder.Services.AddScoped<IClientService, ClientService>();
 builder.Services.AddScoped<IBrandService, BrandService>();
 builder.Services.AddScoped<IStockService, StockService>();
+builder.Services.AddScoped<IInventoryAnalyticsService, InventoryAnalyticsService>();
+builder.Services.Configure<InventoryAnalyticsOptions>(
+    builder.Configuration.GetSection("InventoryAnalytics"));
 
 // Typed HttpClients
 builder.Services.AddHttpClient<IEmailService, EmailService>();
