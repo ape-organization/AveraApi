@@ -14,8 +14,6 @@ namespace PharmacyAPI.Services
     {
         private const int MaxPageSize = 100;
 
-        private const string DefaultTimeZone = "Africa/Cairo";
-
         private const string OrderConfirmedSms =
             " شكرا لتواصلكم مع Avera تم تاكيد طلبكم ";
 
@@ -26,7 +24,7 @@ namespace PharmacyAPI.Services
         private readonly ICatalogCache _cache;
         private readonly ILogger<OrderService> _logger;
         private readonly string? _adminNotificationEmail;
-        private readonly TimeZoneInfo _timeZone;
+        private readonly BusinessClock _clock;
 
         public OrderService(
             PharmacyDbContext context,
@@ -35,7 +33,8 @@ namespace PharmacyAPI.Services
             IStockService stockService,
             ICatalogCache cache,
             ILogger<OrderService> logger,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            BusinessClock clock)
         {
             _context = context;
             _smsService = smsService;
@@ -43,13 +42,10 @@ namespace PharmacyAPI.Services
             _stockService = stockService;
             _cache = cache;
             _logger = logger;
+            _clock = clock;
 
             _adminNotificationEmail =
                 configuration["Orders:AdminNotificationEmail"];
-
-            // IANA ids (e.g. "Africa/Cairo") work on both Linux and Windows.
-            _timeZone = TimeZoneInfo.FindSystemTimeZoneById(
-                configuration["Orders:TimeZone"] ?? DefaultTimeZone);
         }
 
         // =====================================================
@@ -59,45 +55,54 @@ namespace PharmacyAPI.Services
         public Task<DashboardStatsDto> GetCurrentMonthStats(
             CancellationToken cancellationToken = default)
         {
-            // Month boundaries are local to the business time zone,
-            // but OrderDate is stored in UTC, so convert them back.
-            var localNow = TimeZoneInfo.ConvertTimeFromUtc(
-                DateTime.UtcNow,
-                _timeZone);
+            return GetMonthStats(0, cancellationToken);
+        }
 
-            var localStart = new DateTime(
-                localNow.Year,
-                localNow.Month,
-                1,
-                0,
-                0,
-                0,
-                DateTimeKind.Unspecified);
-
-            var startDate = TimeZoneInfo.ConvertTimeToUtc(localStart, _timeZone);
-            var endDate = TimeZoneInfo.ConvertTimeToUtc(localStart.AddMonths(1), _timeZone);
-
-            return GetStats(
-                o => o.OrderDate >= startDate && o.OrderDate < endDate,
-                cancellationToken);
+        public Task<DashboardStatsDto> GetLastMonthStats(
+            CancellationToken cancellationToken = default)
+        {
+            return GetMonthStats(-1, cancellationToken);
         }
 
         public Task<DashboardStatsDto> GetTotalStats(
             CancellationToken cancellationToken = default)
         {
-            return GetStats(null, cancellationToken);
+            return GetStats(null, null, cancellationToken);
+        }
+
+        // Month boundaries are local to the business time zone,
+        // but dates are stored in UTC, so they are converted back.
+        private async Task<DashboardStatsDto> GetMonthStats(
+            int monthOffset,
+            CancellationToken cancellationToken)
+        {
+            var (year, month) = _clock.RelativeMonth(monthOffset);
+            var (startDate, endDate) = _clock.MonthRange(year, month);
+
+            var stats = await GetStats(startDate, endDate, cancellationToken);
+
+            stats.Year = year;
+            stats.Month = month;
+
+            return stats;
         }
 
         private async Task<DashboardStatsDto> GetStats(
-            Expression<Func<Order, bool>>? filter,
+            DateTime? startDate,
+            DateTime? endDate,
             CancellationToken cancellationToken)
         {
             var orders = _context.Orders
                 .AsNoTracking()
                 .Where(o => o.Status != OrderStatus.Cancelled);
 
-            if (filter != null)
-                orders = orders.Where(filter);
+            var expenses = _context.Expenses.AsNoTracking();
+
+            if (startDate.HasValue && endDate.HasValue)
+            {
+                orders = orders.Where(o => o.OrderDate >= startDate && o.OrderDate < endDate);
+                expenses = expenses.Where(x => x.ExpenseDate >= startDate && x.ExpenseDate < endDate);
+            }
 
             // Count and sales in a single round trip.
             var totals = await orders
@@ -118,11 +123,20 @@ namespace PharmacyAPI.Services
                     i => (i.UnitPrice - i.ActualPrice) * i.Quantity,
                     cancellationToken);
 
+            var expensesTotal = await expenses.SumAsync(
+                x => x.Amount,
+                cancellationToken);
+
             return new DashboardStatsDto
             {
                 Orders = ordersCount,
                 Sales = RoundMoney(sales),
-                Gain = RoundMoney(gain)
+                Gain = RoundMoney(gain),
+                Expenses = RoundMoney(expensesTotal),
+                NetProfit = RoundMoney(gain - expensesTotal),
+                AverageOrderValue = ordersCount > 0
+                    ? RoundMoney(sales / ordersCount)
+                    : 0
             };
         }
 
@@ -170,7 +184,8 @@ namespace PharmacyAPI.Services
                     ActualPrice = p.ActualPrice,
                     DiscountPercentage = p.DiscountPercentage,
                     StockQuantity = p.StockQuantity,
-                    IsInStock = p.IsInStock
+                    IsInStock = p.IsInStock,
+                    AlwaysAvailable = p.AlwaysAvailable
                 })
                 .ToDictionaryAsync(p => p.Id, cancellationToken);
 
@@ -212,6 +227,10 @@ namespace PharmacyAPI.Services
                     throw new InvalidOperationException(
                         $"الحد الاقصي لطلب المنتج \"{product.NameAr}\" هو {product.StockQuantity}.");
                 }
+
+                // Always-available products can be sold beyond the stock.
+                if (product.AlwaysAvailable)
+                    continue;
 
                 var available = remaining[requestedItem.ProductId];
 

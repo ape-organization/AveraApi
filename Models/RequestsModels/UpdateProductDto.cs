@@ -17,6 +17,11 @@
 
         public bool IsInStock { get; set; } = true;
 
+        /// <summary>
+        /// Never shown as out of stock, even when the stock runs out.
+        /// </summary>
+        public bool AlwaysAvailable { get; set; } = false;
+
         public decimal DiscountPercentage { get; set; } = 0;
 
         public IFormFile? Image { get; set; }

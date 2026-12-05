@@ -14,6 +14,13 @@ namespace PharmacyAPI.Models
 
         public string? Notes { get; set; }
 
+        /// <summary>
+        /// Whether the goods were paid from the cash box. False for
+        /// opening stock or goods that were already paid for, so
+        /// they don't reduce the cash in hand.
+        /// </summary>
+        public bool PaidFromCash { get; set; } = true;
+
         public ICollection<StockTransactionItem> Items { get; set; }
             = new List<StockTransactionItem>();
     }

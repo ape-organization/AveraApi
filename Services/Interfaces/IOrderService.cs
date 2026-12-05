@@ -43,6 +43,9 @@ namespace PharmacyAPI.Services.Interfaces
         Task<DashboardStatsDto> GetCurrentMonthStats(
             CancellationToken cancellationToken = default);
 
+        Task<DashboardStatsDto> GetLastMonthStats(
+            CancellationToken cancellationToken = default);
+
         Task<DashboardStatsDto> GetTotalStats(
             CancellationToken cancellationToken = default);
     }

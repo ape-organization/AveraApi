@@ -100,6 +100,37 @@ namespace PharmacyAPI.Controllers
         }
 
         // =====================================================
+        // PAID FROM CASH (true = bought with cash box money,
+        // false = opening stock / already paid)
+        // PUT: api/stock/transactions/5/paid-from-cash   body: false
+        // =====================================================
+
+        [HttpPut("transactions/{id:int}/paid-from-cash")]
+        public async Task<IActionResult> SetPaidFromCash(
+            int id,
+            [FromBody] bool paidFromCash,
+            CancellationToken cancellationToken)
+        {
+            var updated = await _stockService.SetPaidFromCash(
+                id,
+                paidFromCash,
+                cancellationToken);
+
+            if (!updated)
+            {
+                return NotFound(new
+                {
+                    message = "عمليه الاستلام غير موجوده"
+                });
+            }
+
+            return Ok(new
+            {
+                message = "تم التعديل بنجاح"
+            });
+        }
+
+        // =====================================================
         // REMAINING STOCK
         // GET: api/stock/remaining
         // GET: api/stock/remaining?productId=5

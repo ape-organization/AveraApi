@@ -27,6 +27,8 @@ namespace PharmacyAPI.Data
         public DbSet<Brand> Brand { get; set; }
         public DbSet<StockTransaction> StockTransactions { get; set; } = null!;
         public DbSet<StockTransactionItem> StockTransactionItems { get; set; } = null!;
+        public DbSet<Expense> Expenses { get; set; } = null!;
+        public DbSet<CashMovement> CashMovements { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -180,6 +182,39 @@ namespace PharmacyAPI.Data
             modelBuilder.Entity<StockTransactionItem>()
                 .HasIndex(i => i.ProductId)
                 .IncludeProperties(i => i.Quantity);
+
+
+            // ============================================
+            // Expenses & Cash
+            // ============================================
+
+            modelBuilder.Entity<Expense>(entity =>
+            {
+                entity.Property(x => x.Amount)
+                    .HasPrecision(18, 2);
+
+                entity.Property(x => x.Category)
+                    .IsRequired()
+                    .HasMaxLength(100);
+
+                entity.Property(x => x.Description)
+                    .HasMaxLength(500);
+
+                // Monthly totals filter by date.
+                entity.HasIndex(x => x.ExpenseDate)
+                    .IncludeProperties(x => new { x.Amount, x.Category });
+            });
+
+            modelBuilder.Entity<CashMovement>(entity =>
+            {
+                entity.Property(x => x.Amount)
+                    .HasPrecision(18, 2);
+
+                entity.Property(x => x.Notes)
+                    .HasMaxLength(500);
+
+                entity.HasIndex(x => x.MovementDate);
+            });
 
 
             // ============================================

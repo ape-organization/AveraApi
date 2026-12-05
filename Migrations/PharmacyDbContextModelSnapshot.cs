@@ -326,6 +326,38 @@ namespace PharmacyAPI.Migrations
                     b.ToTable("CartItems");
                 });
 
+            modelBuilder.Entity("PharmacyAPI.Models.CashMovement", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("MovementDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MovementDate");
+
+                    b.ToTable("CashMovements");
+                });
+
             modelBuilder.Entity("PharmacyAPI.Models.Category", b =>
                 {
                     b.Property<int>("Id")
@@ -415,6 +447,42 @@ namespace PharmacyAPI.Migrations
                     b.ToTable("Clients");
                 });
 
+            modelBuilder.Entity("PharmacyAPI.Models.Expense", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("ExpenseDate")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpenseDate");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ExpenseDate"), new[] { "Amount", "Category" });
+
+                    b.ToTable("Expenses");
+                });
+
             modelBuilder.Entity("PharmacyAPI.Models.Order", b =>
                 {
                     b.Property<int>("Id")
@@ -494,6 +562,9 @@ namespace PharmacyAPI.Migrations
                     b.Property<decimal>("ActualPrice")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<bool>("AlwaysAvailable")
+                        .HasColumnType("bit");
+
                     b.Property<int>("BrandId")
                         .HasColumnType("int");
 
@@ -570,6 +641,9 @@ namespace PharmacyAPI.Migrations
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("PaidFromCash")
+                        .HasColumnType("bit");
 
                     b.Property<string>("SupplierName")
                         .HasMaxLength(200)

@@ -60,6 +60,11 @@ builder.Services.AddScoped<IClientService, ClientService>();
 builder.Services.AddScoped<IBrandService, BrandService>();
 builder.Services.AddScoped<IStockService, StockService>();
 builder.Services.AddScoped<IInventoryAnalyticsService, InventoryAnalyticsService>();
+builder.Services.AddScoped<IExpenseService, ExpenseService>();
+builder.Services.AddScoped<IFinanceService, FinanceService>();
+
+// Business time zone (month boundaries for dashboard and reports).
+builder.Services.AddSingleton<BusinessClock>();
 builder.Services.Configure<InventoryAnalyticsOptions>(
     builder.Configuration.GetSection("InventoryAnalytics"));
 

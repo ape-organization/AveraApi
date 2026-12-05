@@ -73,6 +73,7 @@ namespace PharmacyAPI.Services
                 TransactionDate = DateTime.UtcNow,
                 SupplierName = NormalizeOptional(dto.SupplierName),
                 Notes = NormalizeOptional(dto.Notes),
+                PaidFromCash = dto.PaidFromCash,
                 Items = requestedItems
                     .Select(x => new StockTransactionItem
                     {
@@ -169,6 +170,22 @@ namespace PharmacyAPI.Services
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
+        // Fixes a receipt recorded with the wrong payment flag
+        // (e.g. opening stock that was counted as a cash purchase).
+        public async Task<bool> SetPaidFromCash(
+            int id,
+            bool paidFromCash,
+            CancellationToken cancellationToken = default)
+        {
+            var updated = await _context.StockTransactions
+                .Where(t => t.Id == id)
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(t => t.PaidFromCash, paidFromCash),
+                    cancellationToken);
+
+            return updated > 0;
+        }
+
         // =====================================================
         // REMAINING STOCK
         //
@@ -196,6 +213,7 @@ namespace PharmacyAPI.Services
                     NameEn = x.NameEn,
                     NameAr = x.NameAr,
                     ImageUrl = x.ImageUrl,
+                    AlwaysAvailable = x.AlwaysAvailable,
                     Received = x.Received,
                     Sold = x.Sold,
                     Remaining = x.Received - x.Sold
@@ -235,6 +253,8 @@ namespace PharmacyAPI.Services
         {
             var remaining = await GetRemaining(productIds, cancellationToken);
 
+            var allIds = remaining.Keys.ToList();
+
             var inStockIds = remaining
                 .Where(x => x.Value > 0)
                 .Select(x => x.Key)
@@ -246,14 +266,18 @@ namespace PharmacyAPI.Services
                 .ToList();
 
             // Only touch rows whose flag actually changes.
+            // "Always available" products stay in stock whatever the remaining.
             var changed = await _context.Products
-                .Where(p => inStockIds.Contains(p.Id) && !p.IsInStock)
+                .Where(p =>
+                    (inStockIds.Contains(p.Id) ||
+                     (p.AlwaysAvailable && allIds.Contains(p.Id))) &&
+                    !p.IsInStock)
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(p => p.IsInStock, true),
                     cancellationToken);
 
             changed += await _context.Products
-                .Where(p => outOfStockIds.Contains(p.Id) && p.IsInStock)
+                .Where(p => outOfStockIds.Contains(p.Id) && !p.AlwaysAvailable && p.IsInStock)
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(p => p.IsInStock, false),
                     cancellationToken);
@@ -274,6 +298,7 @@ namespace PharmacyAPI.Services
                     NameEn = p.NameEn,
                     NameAr = p.NameAr,
                     ImageUrl = p.ImageUrl,
+                    AlwaysAvailable = p.AlwaysAvailable,
                     Received = _context.StockTransactionItems
                         .Where(i => i.ProductId == p.Id)
                         .Sum(i => (int?)i.Quantity) ?? 0,
@@ -288,6 +313,7 @@ namespace PharmacyAPI.Services
             public string NameEn { get; init; } = string.Empty;
             public string NameAr { get; init; } = string.Empty;
             public string? ImageUrl { get; init; }
+            public bool AlwaysAvailable { get; init; }
             public int Received { get; init; }
             public int Sold { get; init; }
         }
@@ -302,6 +328,9 @@ namespace PharmacyAPI.Services
                 TransactionDate = t.TransactionDate,
                 SupplierName = t.SupplierName,
                 Notes = t.Notes,
+                PaidFromCash = t.PaidFromCash,
+                TotalCost = t.Items.Sum(i =>
+                    (decimal?)(i.Quantity * (i.UnitCost ?? i.Product.ActualPrice))) ?? 0m,
                 Items = t.Items
                     .Select(i => new StockTransactionItemDto
                     {

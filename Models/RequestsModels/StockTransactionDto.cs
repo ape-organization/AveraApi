@@ -6,6 +6,12 @@ namespace PharmacyAPI.Models.RequestsModels
 
         public string? Notes { get; set; }
 
+        /// <summary>
+        /// False for opening stock or goods already paid for,
+        /// so they don't reduce the cash in hand.
+        /// </summary>
+        public bool PaidFromCash { get; set; } = true;
+
         public List<StockTransactionItemRequest> Items { get; set; } = new();
     }
 
@@ -27,6 +33,14 @@ namespace PharmacyAPI.Models.RequestsModels
         public string? SupplierName { get; set; }
 
         public string? Notes { get; set; }
+
+        public bool PaidFromCash { get; set; }
+
+        /// <summary>
+        /// Sum of quantity x unit cost (the product's cost price
+        /// when the line has no unit cost).
+        /// </summary>
+        public decimal TotalCost { get; set; }
 
         public List<StockTransactionItemDto> Items { get; set; } = new();
     }
@@ -53,6 +67,8 @@ namespace PharmacyAPI.Models.RequestsModels
         public string NameAr { get; set; } = string.Empty;
 
         public string? ImageUrl { get; set; }
+
+        public bool AlwaysAvailable { get; set; }
 
         /// <summary>
         /// Total quantity received through stock transactions.

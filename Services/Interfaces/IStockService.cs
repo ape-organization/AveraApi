@@ -18,6 +18,11 @@ namespace PharmacyAPI.Services.Interfaces
             int id,
             CancellationToken cancellationToken = default);
 
+        Task<bool> SetPaidFromCash(
+            int id,
+            bool paidFromCash,
+            CancellationToken cancellationToken = default);
+
         Task<List<ProductStockDto>> GetRemainingStock(
             int? productId = null,
             CancellationToken cancellationToken = default);
@@ -38,8 +43,8 @@ namespace PharmacyAPI.Services.Interfaces
             CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// Sets IsInStock from the remaining quantity.
-        /// Returns true if any product changed.
+        /// Sets IsInStock from the remaining quantity ("always available"
+        /// products are always in stock). Returns true if any product changed.
         /// </summary>
         Task<bool> RefreshStockStatus(
             IEnumerable<int> productIds,

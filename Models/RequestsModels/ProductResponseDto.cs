@@ -21,6 +21,8 @@ namespace PharmacyAPI.Models.RequestsModels
 
         public bool IsInStock { get; set; } = true;
 
+        public bool AlwaysAvailable { get; set; }
+
         public decimal DiscountPercentage { get; set; }
 
         public int StockQuantity { get; set; }

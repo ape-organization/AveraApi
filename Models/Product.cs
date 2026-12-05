@@ -25,6 +25,12 @@ namespace PharmacyAPI.Models
         /// </summary>
         public bool IsInStock { get; set; } = true;
 
+        /// <summary>
+        /// Never marked out of stock and can be ordered even when the
+        /// remaining stock is zero (remaining may go negative).
+        /// </summary>
+        public bool AlwaysAvailable { get; set; } = false;
+
         public string? ImageUrl { get; set; }
 
         public bool IsDeleted { get; set; } = false;

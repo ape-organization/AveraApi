@@ -19,6 +19,11 @@
 
         public bool IsInStock { get; set; } = true;
 
+        /// <summary>
+        /// Never shown as out of stock, even when the stock runs out.
+        /// </summary>
+        public bool AlwaysAvailable { get; set; } = false;
+
         public string? ImageUrl { get; set; }
 
         public IFormFile? Image { get; set; }

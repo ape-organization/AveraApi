@@ -32,6 +32,17 @@ namespace PharmacyAPI.Controllers
         }
 
 
+        [HttpGet("dashboard/last-month")]
+        public async Task<ActionResult<DashboardStatsDto>> GetLastMonthStats(
+            CancellationToken cancellationToken)
+        {
+            var result = await _orderService.GetLastMonthStats(
+                cancellationToken);
+
+            return Ok(result);
+        }
+
+
         [HttpGet("dashboard/total")]
         public async Task<ActionResult<DashboardStatsDto>> GetTotalStats(
             CancellationToken cancellationToken)

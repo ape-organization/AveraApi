@@ -16,15 +16,18 @@ namespace PharmacyAPI.Services
         private readonly PharmacyDbContext _context;
         private readonly IImageService _imageService;
         private readonly ICatalogCache _cache;
+        private readonly IStockService _stockService;
 
         public ProductService(
             IImageService imageService,
             PharmacyDbContext context,
-            ICatalogCache cache)
+            ICatalogCache cache,
+            IStockService stockService)
         {
             _imageService = imageService;
             _context = context;
             _cache = cache;
+            _stockService = stockService;
         }
 
         // Products visible in the store.
@@ -433,7 +436,9 @@ namespace PharmacyAPI.Services
                     Price = dto.Price,
                     ActualPrice = dto.ActualPrice,
                     StockQuantity = dto.StockQuantity,
-                    IsInStock = dto.IsInStock,
+                    // Always-available products are never out of stock.
+                    IsInStock = dto.IsInStock || dto.AlwaysAvailable,
+                    AlwaysAvailable = dto.AlwaysAvailable,
                     DiscountPercentage = dto.DiscountPercentage,
                     BrandId = dto.BrandId,
                     ImageUrl = imageUrl,
@@ -541,6 +546,10 @@ namespace PharmacyAPI.Services
             var oldImageUrl = product.ImageUrl;
             string? newImageUrl = null;
 
+            // Turning "always available" off: the stock decides again.
+            var alwaysAvailableTurnedOff =
+                product.AlwaysAvailable && !dto.AlwaysAvailable;
+
             try
             {
                 if (dto.Image != null)
@@ -566,7 +575,8 @@ namespace PharmacyAPI.Services
                 product.Price = dto.Price;
                 product.ActualPrice = dto.ActualPrice;
                 product.StockQuantity = dto.StockQuantity;
-                product.IsInStock = dto.IsInStock;
+                product.IsInStock = dto.IsInStock || dto.AlwaysAvailable;
+                product.AlwaysAvailable = dto.AlwaysAvailable;
                 product.DiscountPercentage = dto.DiscountPercentage;
                 product.BrandId = dto.BrandId;
 
@@ -617,8 +627,6 @@ namespace PharmacyAPI.Services
                         _imageService.DeleteImage(oldImageUrl);
                     }
                 }
-
-                return true;
             }
             catch
             {
@@ -630,6 +638,16 @@ namespace PharmacyAPI.Services
 
                 throw;
             }
+
+            // After the save: the product (and its new image) is already
+            // stored, so a failure here must not delete the image.
+            if (alwaysAvailableTurnedOff &&
+                await RefreshStockStatus(id, cancellationToken))
+            {
+                _cache.Invalidate();
+            }
+
+            return true;
         }
 
         // =====================================================
@@ -719,6 +737,24 @@ namespace PharmacyAPI.Services
                     "السعر الفعلي يجب ان يكون اقل من السعر بعد الخصم");
         }
 
+        private async Task<bool> RefreshStockStatus(
+            int productId,
+            CancellationToken cancellationToken)
+        {
+            await using var dbTransaction =
+                await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            await _stockService.LockProducts([productId], cancellationToken);
+
+            var changed = await _stockService.RefreshStockStatus(
+                [productId],
+                cancellationToken);
+
+            await dbTransaction.CommitAsync(cancellationToken);
+
+            return changed;
+        }
+
         private async Task EnsureBrandExistsAsync(
             int brandId,
             CancellationToken cancellationToken)
@@ -806,9 +842,10 @@ namespace PharmacyAPI.Services
                 Price = p.Price,
                 StockQuantity = p.StockQuantity,
                 IsInStock = p.IsInStock,
+                AlwaysAvailable = p.AlwaysAvailable,
 
                 ImageUrl = p.ImageUrl,
-                
+
                 DiscountPercentage = p.DiscountPercentage,
               
 
