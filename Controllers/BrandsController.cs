@@ -166,6 +166,113 @@ namespace PharmacyAPI.Controllers
 
 
         // =====================================================
+        // CHECK BRAND DISCOUNT (nothing is changed)
+        // GET: api/brands/5/discount/check?percentage=20
+        // =====================================================
+
+        [HttpGet("{id:int}/discount/check")]
+        public async Task<IActionResult> CheckDiscount(
+            int id,
+            decimal percentage,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var result = await _brandService.CheckBrandDiscount(
+                    id,
+                    percentage,
+                    cancellationToken);
+
+                if (result is null)
+                {
+                    return NotFound(new
+                    {
+                        message = "العلامه التجاريه غير موجوده"
+                    });
+                }
+
+                return Ok(result);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new
+                {
+                    message = ex.Message
+                });
+            }
+        }
+
+
+        // =====================================================
+        // APPLY BRAND DISCOUNT
+        // PUT: api/brands/5/discount   body: { "percentage": 20 }
+        //
+        // 400 with lossProducts if any product would be sold
+        // below its cost; nothing is changed in that case.
+        // =====================================================
+
+        [HttpPut("{id:int}/discount")]
+        public async Task<IActionResult> ApplyDiscount(
+            int id,
+            [FromBody] BrandDiscountRequest request,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var result = await _brandService.ApplyBrandDiscount(
+                    id,
+                    request.Percentage,
+                    cancellationToken);
+
+                if (result is null)
+                {
+                    return NotFound(new
+                    {
+                        message = "العلامه التجاريه غير موجوده"
+                    });
+                }
+
+                return result.Applied
+                    ? Ok(result)
+                    : BadRequest(result);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new
+                {
+                    message = ex.Message
+                });
+            }
+        }
+
+
+        // =====================================================
+        // REMOVE BRAND DISCOUNT
+        // DELETE: api/brands/5/discount
+        // =====================================================
+
+        [HttpDelete("{id:int}/discount")]
+        public async Task<IActionResult> RemoveDiscount(
+            int id,
+            CancellationToken cancellationToken)
+        {
+            var result = await _brandService.RemoveBrandDiscount(
+                id,
+                cancellationToken);
+
+            if (result is null)
+            {
+                return NotFound(new
+                {
+                    message = "العلامه التجاريه غير موجوده"
+                });
+            }
+
+            return Ok(result);
+        }
+
+
+        // =====================================================
         // DELETE
         // =====================================================
 

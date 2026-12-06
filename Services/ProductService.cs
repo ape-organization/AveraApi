@@ -577,6 +577,12 @@ namespace PharmacyAPI.Services
                 product.StockQuantity = dto.StockQuantity;
                 product.IsInStock = dto.IsInStock || dto.AlwaysAvailable;
                 product.AlwaysAvailable = dto.AlwaysAvailable;
+
+                // A discount edited by hand is no longer the brand discount,
+                // so removing the brand discount must not overwrite it.
+                if (product.DiscountPercentage != dto.DiscountPercentage)
+                    product.DiscountBeforeBrandDiscount = null;
+
                 product.DiscountPercentage = dto.DiscountPercentage;
                 product.BrandId = dto.BrandId;
 
@@ -662,7 +668,9 @@ namespace PharmacyAPI.Services
             var updated = await _context.Products
                 .Where(p => p.Id == id && !p.IsDeleted)
                 .ExecuteUpdateAsync(
-                    s => s.SetProperty(p => p.DiscountPercentage, 0m),
+                    s => s
+                        .SetProperty(p => p.DiscountPercentage, 0m)
+                        .SetProperty(p => p.DiscountBeforeBrandDiscount, (decimal?)null),
                     cancellationToken);
 
             if (updated == 0)

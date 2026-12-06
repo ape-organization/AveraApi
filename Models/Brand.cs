@@ -11,6 +11,12 @@
 
         public bool IsDeleted { get; set; } = false;
 
+        /// <summary>
+        /// Discount currently applied to the whole brand (0 = none).
+        /// The products' own DiscountPercentage is what prices use.
+        /// </summary>
+        public decimal DiscountPercentage { get; set; } = 0;
+
 
         // =====================================================
         // RELATIONSHIP

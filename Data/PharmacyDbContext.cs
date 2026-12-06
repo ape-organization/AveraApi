@@ -112,6 +112,14 @@ namespace PharmacyAPI.Data
     .Property(p => p.DiscountPercentage)
     .HasPrecision(5, 2);
 
+            modelBuilder.Entity<Product>()
+                .Property(p => p.DiscountBeforeBrandDiscount)
+                .HasPrecision(5, 2);
+
+            modelBuilder.Entity<Brand>()
+                .Property(b => b.DiscountPercentage)
+                .HasPrecision(5, 2);
+
 
             // ============================================
             // Client

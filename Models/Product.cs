@@ -46,6 +46,13 @@ namespace PharmacyAPI.Models
         /// </summary>
         public decimal DiscountPercentage { get; set; } = 0;
 
+        /// <summary>
+        /// The product's own discount from before a brand discount was
+        /// applied; restored when the brand discount is removed.
+        /// Null = the product isn't under a brand discount.
+        /// </summary>
+        public decimal? DiscountBeforeBrandDiscount { get; set; }
+
 
         /// <summary>
         /// Indicates whether the product currently has a discount.
