@@ -1,2 +1,7 @@
 .vs/PharmacyAPI/FileContentIndex/550c5801-7c95-4669-8bd4-430029704d6b.vsidx
 *.vsidx
+
+# Test project build output
+tests/**/bin/
+tests/**/obj/
+TestResults/

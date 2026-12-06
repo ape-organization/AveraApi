@@ -210,6 +210,14 @@ namespace PharmacyAPI.Controllers
                     message = ex.Message
                 });
             }
+            // Invalid image (missing / not an allowed type).
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new
+                {
+                    message = ex.Message
+                });
+            }
         }
 
 
@@ -255,6 +263,14 @@ namespace PharmacyAPI.Controllers
             catch (KeyNotFoundException ex)
             {
                 return NotFound(new
+                {
+                    message = ex.Message
+                });
+            }
+            // Invalid image (missing / not an allowed type).
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new
                 {
                     message = ex.Message
                 });

@@ -225,9 +225,13 @@ app.UseRouting();
 
 // Uploaded images get a new GUID file name on every upload/replace,
 // so a URL's content never changes and browsers can cache it long-term.
+// PhysicalFileProvider throws if the folder is missing (e.g. a fresh dev machine).
+const string UploadsRoot = "/var/www/uploads";
+Directory.CreateDirectory(UploadsRoot);
+
 app.UseStaticFiles(new StaticFileOptions
 {
-    FileProvider = new PhysicalFileProvider("/var/www/uploads"),
+    FileProvider = new PhysicalFileProvider(UploadsRoot),
     RequestPath = "/uploads",
     OnPrepareResponse = ctx =>
         ctx.Context.Response.Headers.CacheControl =
@@ -250,3 +254,7 @@ app.MapMetrics();
 
 
 app.Run();
+
+// Lets the integration tests (tests/PharmacyAPI.Tests) host the app
+// with WebApplicationFactory<Program>.
+public partial class Program;

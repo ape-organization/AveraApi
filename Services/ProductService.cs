@@ -436,8 +436,10 @@ namespace PharmacyAPI.Services
                     Price = dto.Price,
                     ActualPrice = dto.ActualPrice,
                     StockQuantity = dto.StockQuantity,
-                    // Always-available products are never out of stock.
-                    IsInStock = dto.IsInStock || dto.AlwaysAvailable,
+                    // A new product has no stock received yet, so it can't be
+                    // ordered until a stock receipt is recorded, unless it is
+                    // always available.
+                    IsInStock = dto.AlwaysAvailable,
                     AlwaysAvailable = dto.AlwaysAvailable,
                     DiscountPercentage = dto.DiscountPercentage,
                     BrandId = dto.BrandId,
@@ -546,10 +548,6 @@ namespace PharmacyAPI.Services
             var oldImageUrl = product.ImageUrl;
             string? newImageUrl = null;
 
-            // Turning "always available" off: the stock decides again.
-            var alwaysAvailableTurnedOff =
-                product.AlwaysAvailable && !dto.AlwaysAvailable;
-
             try
             {
                 if (dto.Image != null)
@@ -645,13 +643,13 @@ namespace PharmacyAPI.Services
                 throw;
             }
 
+            // In stock / out of stock always follows the real stock (or
+            // "always available"), so the store never shows a product as
+            // available that the checkout would then reject.
             // After the save: the product (and its new image) is already
             // stored, so a failure here must not delete the image.
-            if (alwaysAvailableTurnedOff &&
-                await RefreshStockStatus(id, cancellationToken))
-            {
+            if (await RefreshStockStatus(id, cancellationToken))
                 _cache.Invalidate();
-            }
 
             return true;
         }
@@ -728,6 +726,10 @@ namespace PharmacyAPI.Services
             if (price < 0)
                 throw new InvalidOperationException(
                     "السعر لا يمكن ان يكون بالسالب");
+
+            if (actualPrice < 0)
+                throw new InvalidOperationException(
+                    "سعر الشراء لا يمكن ان يكون بالسالب");
 
             if (stockQuantity < 0)
                 throw new InvalidOperationException(

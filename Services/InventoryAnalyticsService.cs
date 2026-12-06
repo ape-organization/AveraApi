@@ -249,7 +249,10 @@ namespace PharmacyAPI.Services
 
             var snapshot = await BuildSnapshot(basis, cancellationToken);
 
-            _cache.Set(key, snapshot, TimeSpan.FromMinutes(Math.Max(_options.CacheMinutes, 0)));
+            // CacheMinutes = 0 means "always fresh"; a zero expiration
+            // would make IMemoryCache throw.
+            if (_options.CacheMinutes > 0)
+                _cache.Set(key, snapshot, TimeSpan.FromMinutes(_options.CacheMinutes));
 
             return snapshot;
         }

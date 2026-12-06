@@ -14,13 +14,16 @@ namespace PharmacyAPI.Services
 
         private readonly PharmacyDbContext _context;
         private readonly IMemoryCache _cache;
+        private readonly BusinessClock _clock;
 
         public WebsiteVisitService(
             PharmacyDbContext context,
-            IMemoryCache cache)
+            IMemoryCache cache,
+            BusinessClock clock)
         {
             _context = context;
             _cache = cache;
+            _clock = clock;
         }
 
         public async Task RecordVisit(
@@ -74,18 +77,9 @@ namespace PharmacyAPI.Services
         public async Task<MonthlyVisitorsDto> GetCurrentMonthVisitors(
             CancellationToken cancellationToken = default)
         {
-            var now = DateTime.UtcNow;
-
-            var startOfMonth = new DateTime(
-                now.Year,
-                now.Month,
-                1,
-                0,
-                0,
-                0,
-                DateTimeKind.Utc);
-
-            var startOfNextMonth = startOfMonth.AddMonths(1);
+            // Business (Cairo) month, same as the dashboard.
+            var (year, month) = _clock.RelativeMonth(0);
+            var (startOfMonth, startOfNextMonth) = _clock.MonthRange(year, month);
 
             var visitors = await _context.websiteVisits
                 .AsNoTracking()
@@ -98,8 +92,8 @@ namespace PharmacyAPI.Services
 
             return new MonthlyVisitorsDto
             {
-                Year = startOfMonth.Year,
-                Month = startOfMonth.Month,
+                Year = year,
+                Month = month,
                 Visitors = visitors
             };
         }

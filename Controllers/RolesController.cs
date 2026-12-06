@@ -36,13 +36,26 @@ namespace PharmacyAPI.Controllers
 
       
 
+        // Role ids are strings (e.g. "role-admin"); the old int parameter
+        // made every call fail with a 500.
         [HttpDelete("{id}")]
-        public async Task<IActionResult> DeleteRole(int id)
+        public async Task<IActionResult> DeleteRole(string id)
         {
-            var role = await _context.Roles.FindAsync(id);
+            var role = await roleManager.FindByIdAsync(id);
             if (role == null) return NotFound();
-            _context.Roles.Remove(role);
-            await _context.SaveChangesAsync();
+
+            // Deleting a role that users still have would silently
+            // strip their permissions.
+            var inUse = await _context.UserRoles.AnyAsync(ur => ur.RoleId == role.Id);
+            if (inUse)
+            {
+                return Conflict(new
+                {
+                    message = "لا يمكن حذف دور مرتبط بمستخدمين"
+                });
+            }
+
+            await roleManager.DeleteAsync(role);
             return NoContent();
         }
     }

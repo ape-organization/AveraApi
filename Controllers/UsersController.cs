@@ -254,24 +254,34 @@ namespace PharmacyAPI.Controllers
             catch { return Unauthorized(); }
         }
 
+        // Identity user ids are strings. Same safe fields as GetUsers
+        // (never PasswordHash, SecurityStamp or RefreshToken).
         [HttpGet("{id}")]
         [Authorize]
-        public async Task<ActionResult<ApplicationUser>> GetUser(int id)
+        public async Task<IActionResult> GetUser(string id)
         {
-            //var user = await _context.Users
+            var user = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.Id == id && u.IsActive)
+                .Select(u => new
+                {
+                    u.Id,
+                    u.UserName,
+                    u.Email,
+                    u.Name,
+                    u.position,
+                    u.PhoneNumber,
+                    u.IsActive,
+                    Roles = _context.UserRoles
+                        .Where(ur => ur.UserId == u.Id)
+                        .Join(_context.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => r.Name)
+                        .ToList()
+                })
+                .FirstOrDefaultAsync();
 
-            //    .FirstOrDefaultAsync(u => u.app == id);
+            if (user == null) return NotFound();
 
-            //if (user == null) return NotFound();
-
-            //return new UserDto
-            //{
-            //    Id = user.Id,
-            //    Username = user.Username,
-            //    Email = user.Email,
-            //    RoleName = user.Role.Name
-            //};
-            return null;
+            return Ok(user);
         }
 
         // Requires a logged-in user: without it anyone could create an Admin account.

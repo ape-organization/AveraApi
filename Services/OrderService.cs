@@ -486,7 +486,9 @@ namespace PharmacyAPI.Services
             if (string.IsNullOrWhiteSpace(status))
                 throw new InvalidOperationException("حاله المنتج غير متوفره");
 
-            if (!Enum.TryParse<OrderStatus>(status.Trim(), true, out var orderStatus))
+            // TryParse also accepts any number ("99"), so check it's a real status.
+            if (!Enum.TryParse<OrderStatus>(status.Trim(), true, out var orderStatus) ||
+                !Enum.IsDefined(orderStatus))
                 throw new InvalidOperationException("حاله المنتج ليست مدعومه");
 
             var order = await FindOrderAsync(id, cancellationToken);
@@ -586,15 +588,48 @@ namespace PharmacyAPI.Services
                 return;
             }
 
-            var productIds = await _context.OrderItems
+            var items = await _context.OrderItems
                 .Where(i => i.OrderId == order.Id)
-                .Select(i => i.ProductId)
+                .Select(i => new
+                {
+                    i.ProductId,
+                    i.Quantity,
+                    i.Product.NameAr,
+                    i.Product.AlwaysAvailable
+                })
                 .ToListAsync(cancellationToken);
+
+            var productIds = items
+                .Select(i => i.ProductId)
+                .Distinct()
+                .ToList();
 
             await using var dbTransaction =
                 await _context.Database.BeginTransactionAsync(cancellationToken);
 
             await _stockService.LockProducts(productIds, cancellationToken);
+
+            // Restoring a cancelled order takes its pieces from the stock
+            // again, which may have been sold to someone else meanwhile.
+            if (order.Status == OrderStatus.Cancelled)
+            {
+                var remaining = await _stockService.GetRemaining(
+                    productIds,
+                    cancellationToken);
+
+                var shortItem = items
+                    .Where(i => !i.AlwaysAvailable)
+                    .GroupBy(i => new { i.ProductId, i.NameAr })
+                    .FirstOrDefault(g =>
+                        g.Sum(i => i.Quantity) > remaining.GetValueOrDefault(g.Key.ProductId));
+
+                if (shortItem != null)
+                {
+                    throw new InvalidOperationException(
+                        $"لا يمكن استرجاع الطلب: المتاح من المنتج \"{shortItem.Key.NameAr}\" " +
+                        $"هو {Math.Max(remaining.GetValueOrDefault(shortItem.Key.ProductId), 0)} فقط.");
+                }
+            }
 
             order.Status = status;
 
