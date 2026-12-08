@@ -66,7 +66,7 @@ dotnet run
 | `JWTSettings` | `securityKey`, `validIssuer`, `validAudience`, `expires`, `RefreshTokenValidityInDays` | التوكن (مدة الـ access token بالدقايق) |
 | `Orders` | `AdminNotificationEmail` | الإيميل اللي بيوصله إشعار كل طلب جديد |
 | `Orders` | `TimeZone` | توقيت حساب الشهور في الداشبورد والتقارير (`Africa/Cairo`) |
-| `Finance` | `CollectedStatuses` | حالات الطلب اللي معناها "الفلوس اتحصّلت" (الافتراضي `["Delivered"]`) |
+| `Finance` | `CollectedStatuses` | حالات الطلب اللي بتتحسب إيراد (الافتراضي `["Confirmed", "Processing", "Shipped", "Delivered"]`) |
 | `FileStorage` | `UploadPath` | مكان حفظ الصور (الافتراضي `/var/www/uploads/E_Commerce`) |
 | `HostingerMail` | `ApiToken`, `MailboxResourceId`, `SenderEmail`, `SenderName` | الإيميل |
 | `SmsIntegration` | `Link`, `senderId`, `senderName` | مزود الـ SMS |

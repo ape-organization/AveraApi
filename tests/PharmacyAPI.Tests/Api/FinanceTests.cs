@@ -212,8 +212,8 @@ public class FinanceTests(ApiFactory api)
         await _admin.PostAsJsonAsync("/api/finance/cash-movements", new { type = "Adjustment", amount = -50 }).Expect(HttpStatusCode.OK);
         await _admin.PostAsJsonAsync("/api/expenses", new { amount = 150, category = "x" }).Expect(HttpStatusCode.Created);
 
-        var delivered = await _data.Order(200, (id, 2));
-        await _data.SetStatus(delivered, "Delivered");                   // +200 collected
+        var confirmed = await _data.Order(200, (id, 2));
+        await _data.SetStatus(confirmed, "Confirmed");                   // +200 collected
         await _data.Order(100, (id, 1));                                 // +100 pending
         var cancelled = await _data.Order(100, (id, 1));
         await _admin.PutAsync($"/api/orders/{cancelled}/cancel", null).Expect(HttpStatusCode.OK); // nothing
@@ -249,7 +249,13 @@ public class FinanceTests(ApiFactory api)
 
         Assert.Equal(200m + 100m + 720m, Delta("totalAssets"));
 
-        Assert.Equal(["Delivered"], after.GetProperty("collectedStatuses").EnumerateArray().Select(s => s.GetString()));
+        Assert.Equal(["Confirmed", "Processing", "Shipped", "Delivered"],
+            after.GetProperty("collectedStatuses").EnumerateArray().Select(s => s.GetString()));
+
+        // Moving a confirmed order further along doesn't count it twice.
+        await _data.SetStatus(confirmed, "Delivered");
+        var afterDelivery = await Get("/api/finance/summary");
+        Assert.Equal(after.Dec("cashOnHand"), afterDelivery.Dec("cashOnHand"));
 
         // Marking the opening receipt as paid from cash takes its cost out of the cash.
         await _admin.PutAsJsonAsync($"/api/stock/transactions/{opening}/paid-from-cash", true).Expect(HttpStatusCode.OK);
@@ -310,16 +316,21 @@ public class FinanceTests(ApiFactory api)
         await _data.Receive(serum, 50);
         await _data.Receive(cream, 50);
 
-        // Current month: 2 orders = 3 serums (300) + 2 creams (100); 1 cancelled order.
+        // Current month: 2 confirmed orders = 3 serums (300) + 2 creams (100);
+        // 1 cancelled order and 1 pending order (not revenue yet).
         var o1 = await _data.Order(300, (serum, 3));
         var o2 = await _data.Order(100, (cream, 2));
         var o3 = await _data.Order(100, (serum, 1));
+        var o4 = await _data.Order(100, (serum, 1));
+        await _data.SetStatus(o1, "Confirmed");
+        await _data.SetStatus(o2, "Shipped");
         await _admin.PutAsync($"/api/orders/{o3}/cancel", null).Expect(HttpStatusCode.OK);
-        foreach (var o in new[] { o1, o2, o3 })
+        foreach (var o in new[] { o1, o2, o3, o4 })
             await MoveOrder(o, start.AddDays(10));
 
         // Previous month: 1 serum (100).
         var p1 = await _data.Order(100, (serum, 1));
+        await _data.SetStatus(p1, "Delivered");
         await MoveOrder(p1, prevStart.AddDays(5));
 
         // A stock purchase in the current month: 10 x 60.

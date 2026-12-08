@@ -40,11 +40,17 @@ namespace PharmacyAPI.Services
             _context = context;
             _clock = clock;
 
-            // Which statuses mean "the money is in our hands".
-            // Cash on delivery: only Delivered, by default.
+            // Which statuses count as revenue. By default an order
+            // counts once it's confirmed and keeps counting after that.
             _collectedStatuses = (configuration
                     .GetSection("Finance:CollectedStatuses")
-                    .Get<string[]>() ?? [nameof(OrderStatus.Delivered)])
+                    .Get<string[]>() ??
+                    [
+                        nameof(OrderStatus.Confirmed),
+                        nameof(OrderStatus.Processing),
+                        nameof(OrderStatus.Shipped),
+                        nameof(OrderStatus.Delivered)
+                    ])
                 .Select(s => Enum.TryParse<OrderStatus>(s, true, out var status)
                     ? status
                     : throw new InvalidOperationException(
@@ -263,7 +269,7 @@ namespace PharmacyAPI.Services
             var topProducts = await _context.OrderItems
                 .AsNoTracking()
                 .Where(i =>
-                    i.Order.Status != OrderStatus.Cancelled &&
+                    _collectedStatuses.Contains(i.Order.Status) &&
                     i.Order.OrderDate >= start &&
                     i.Order.OrderDate < end)
                 .GroupBy(i => new { i.ProductId, i.Product.NameEn, i.Product.NameAr })
@@ -405,7 +411,8 @@ namespace PharmacyAPI.Services
                 }
 
                 var monthOrders = orders.Where(o => InMonth(o.OrderDate)).ToList();
-                var active = monthOrders.Where(o => o.Status != OrderStatus.Cancelled).ToList();
+                // Only confirmed (collected) orders are revenue; pending ones aren't yet.
+                var active = monthOrders.Where(o => _collectedStatuses.Contains(o.Status)).ToList();
 
                 var sales = RoundMoney(active.Sum(o => o.TotalAmount));
                 var costOfGoods = RoundMoney(active.Sum(o => o.Cost));
@@ -420,7 +427,7 @@ namespace PharmacyAPI.Services
                     Year = date.Year,
                     Month = date.Month,
                     Orders = active.Count,
-                    CancelledOrders = monthOrders.Count - active.Count,
+                    CancelledOrders = monthOrders.Count(o => o.Status == OrderStatus.Cancelled),
                     UnitsSold = active.Sum(o => o.Units),
                     Sales = sales,
                     CostOfGoods = costOfGoods,
