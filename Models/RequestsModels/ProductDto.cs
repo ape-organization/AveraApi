@@ -17,7 +17,16 @@
 
         public int StockQuantity { get; set; }
 
+        /// <summary>
+        /// Response only: calculated from IsAvailable, AlwaysAvailable
+        /// and the real stock. Ignored on input.
+        /// </summary>
         public bool IsInStock { get; set; } = true;
+
+        /// <summary>
+        /// Admin switch: false takes the product off sale.
+        /// </summary>
+        public bool IsAvailable { get; set; } = true;
 
         /// <summary>
         /// Never shown as out of stock, even when the stock runs out.

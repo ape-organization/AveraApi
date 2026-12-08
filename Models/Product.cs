@@ -21,9 +21,17 @@ namespace PharmacyAPI.Models
         public int StockQuantity { get; set; }
 
         /// <summary>
-        /// Indicates whether the product is currently in stock.
+        /// Whether the client can order the product right now. Calculated,
+        /// never set by hand (see StockService.RefreshStockStatus):
+        ///   IsAvailable && (AlwaysAvailable || remaining stock > 0)
         /// </summary>
         public bool IsInStock { get; set; } = true;
+
+        /// <summary>
+        /// Admin switch: false takes the product off sale whatever the
+        /// stock, even when it is always available.
+        /// </summary>
+        public bool IsAvailable { get; set; } = true;
 
         /// <summary>
         /// Never marked out of stock and can be ordered even when the

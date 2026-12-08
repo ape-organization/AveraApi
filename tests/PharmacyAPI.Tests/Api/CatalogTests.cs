@@ -325,11 +325,54 @@ public class CatalogTests(ApiFactory api)
 
         await _data.Receive(id, 5);
         Assert.True(await _data.IsInStock(id));
+    }
 
-        // Saving the product (form says "in stock") follows the real stock, not the form.
-        using (var form = TestData.ProductForm(TestData.Unique("p"), brandId, 100, 60, isInStock: false))
+    [Fact]
+    public async Task In_stock_combines_the_admin_switch_always_available_and_real_stock()
+    {
+        var brandId = await _data.Brand();
+        var name = TestData.Unique("p");
+        var id = await _data.Product(brandId, name: name);
+        await _data.Receive(id, 5);
+
+        async Task Save(bool? isAvailable, bool alwaysAvailable)
+        {
+            using var form = TestData.ProductForm(name, brandId, 100, 60,
+                alwaysAvailable: alwaysAvailable, isAvailable: isAvailable);
             await _admin.PutAsync($"/api/products/{id}", form).Expect(HttpStatusCode.NoContent);
+        }
+
+        // Switched off: out of stock even with stock on hand, and even when always available.
+        await Save(false, alwaysAvailable: false);
+        Assert.False(await _data.IsInStock(id));
+        await Save(false, alwaysAvailable: true);
+        Assert.False(await _data.IsInStock(id));
+
+        // Not sending the switch keeps it as it was (off).
+        await Save(null, alwaysAvailable: false);
+        Assert.False(await _data.IsInStock(id));
+
+        // Switched on with stock: in stock; the admin list shows both values.
+        await Save(true, alwaysAvailable: false);
         Assert.True(await _data.IsInStock(id));
+        var admin = await (await _admin.GetAsync($"/api/products/{id}").Expect(HttpStatusCode.OK)).ReadJson();
+        Assert.True(admin.Bool("isAvailable"));
+        Assert.True(admin.Bool("isInStock"));
+
+        // Sell everything: out of stock, unless always available.
+        await _data.SetStatus(await _data.Order(500, (id, 5)), "Confirmed");
+        Assert.False(await _data.IsInStock(id));
+        await Save(true, alwaysAvailable: true);
+        Assert.True(await _data.IsInStock(id));
+
+        // A new product switched off can't be ordered even if always available.
+        var off = await _data.Product(brandId, alwaysAvailable: true);
+        Assert.True(await _data.IsInStock(off));
+        using (var form = TestData.ProductForm(TestData.Unique("p"), brandId, 100, 60, alwaysAvailable: true, isAvailable: false))
+        {
+            var created = await (await _admin.PostAsync("/api/products", form).Expect(HttpStatusCode.Created)).ReadJson();
+            Assert.False(await _data.IsInStock(created.Int("id")));
+        }
     }
 
     [Fact]

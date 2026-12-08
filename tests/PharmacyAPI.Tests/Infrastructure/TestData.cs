@@ -88,7 +88,7 @@ public sealed class TestData
         bool alwaysAvailable = false,
         int[]? subCategoryIds = null,
         string nameAr = "منتج",
-        bool isInStock = true)
+        bool? isAvailable = true)
     {
         var form = new MultipartFormDataContent
         {
@@ -99,9 +99,12 @@ public sealed class TestData
             { new StringContent(discount.ToString(CultureInfo.InvariantCulture)), "DiscountPercentage" },
             { new StringContent(maxPerOrder.ToString(CultureInfo.InvariantCulture)), "StockQuantity" },
             { new StringContent(alwaysAvailable ? "true" : "false"), "AlwaysAvailable" },
-            { new StringContent(isInStock ? "true" : "false"), "IsInStock" },
             { new StringContent(brandId.ToString(CultureInfo.InvariantCulture)), "BrandId" }
         };
+
+        // Null = leave the field out (an update keeps the current value).
+        if (isAvailable.HasValue)
+            form.Add(new StringContent(isAvailable.Value ? "true" : "false"), "IsAvailable");
 
         foreach (var id in subCategoryIds ?? [])
             form.Add(new StringContent(id.ToString(CultureInfo.InvariantCulture)), "SubCategoryIds");

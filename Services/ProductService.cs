@@ -439,7 +439,8 @@ namespace PharmacyAPI.Services
                     // A new product has no stock received yet, so it can't be
                     // ordered until a stock receipt is recorded, unless it is
                     // always available.
-                    IsInStock = dto.AlwaysAvailable,
+                    IsInStock = dto.IsAvailable && dto.AlwaysAvailable,
+                    IsAvailable = dto.IsAvailable,
                     AlwaysAvailable = dto.AlwaysAvailable,
                     DiscountPercentage = dto.DiscountPercentage,
                     BrandId = dto.BrandId,
@@ -464,6 +465,7 @@ namespace PharmacyAPI.Services
 
                 dto.Id = product.Id;
                 dto.ImageUrl = product.ImageUrl;
+                dto.IsInStock = product.IsInStock;
 
                 return dto;
             }
@@ -573,7 +575,8 @@ namespace PharmacyAPI.Services
                 product.Price = dto.Price;
                 product.ActualPrice = dto.ActualPrice;
                 product.StockQuantity = dto.StockQuantity;
-                product.IsInStock = dto.IsInStock || dto.AlwaysAvailable;
+                // IsInStock is recalculated by RefreshStockStatus after the save.
+                product.IsAvailable = dto.IsAvailable ?? product.IsAvailable;
                 product.AlwaysAvailable = dto.AlwaysAvailable;
 
                 // A discount edited by hand is no longer the brand discount,
@@ -643,8 +646,8 @@ namespace PharmacyAPI.Services
                 throw;
             }
 
-            // In stock / out of stock always follows the real stock (or
-            // "always available"), so the store never shows a product as
+            // In stock / out of stock always follows the admin switch, the
+            // real stock and "always available", so the store never shows a product as
             // available that the checkout would then reject.
             // After the save: the product (and its new image) is already
             // stored, so a failure here must not delete the image.
@@ -852,6 +855,7 @@ namespace PharmacyAPI.Services
                 Price = p.Price,
                 StockQuantity = p.StockQuantity,
                 IsInStock = p.IsInStock,
+                IsAvailable = p.IsAvailable,
                 AlwaysAvailable = p.AlwaysAvailable,
 
                 ImageUrl = p.ImageUrl,

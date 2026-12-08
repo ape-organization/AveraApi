@@ -15,7 +15,11 @@
 
         public int StockQuantity { get; set; }
 
-        public bool IsInStock { get; set; } = true;
+        /// <summary>
+        /// Admin switch: false takes the product off sale.
+        /// Null = keep the current value.
+        /// </summary>
+        public bool? IsAvailable { get; set; }
 
         /// <summary>
         /// Never shown as out of stock, even when the stock runs out.

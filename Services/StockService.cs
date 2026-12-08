@@ -265,19 +265,24 @@ namespace PharmacyAPI.Services
                 .Select(x => x.Key)
                 .ToList();
 
+            // IsInStock = IsAvailable && (AlwaysAvailable || remaining > 0)
             // Only touch rows whose flag actually changes.
-            // "Always available" products stay in stock whatever the remaining.
             var changed = await _context.Products
                 .Where(p =>
-                    (inStockIds.Contains(p.Id) ||
-                     (p.AlwaysAvailable && allIds.Contains(p.Id))) &&
+                    allIds.Contains(p.Id) &&
+                    p.IsAvailable &&
+                    (p.AlwaysAvailable || inStockIds.Contains(p.Id)) &&
                     !p.IsInStock)
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(p => p.IsInStock, true),
                     cancellationToken);
 
             changed += await _context.Products
-                .Where(p => outOfStockIds.Contains(p.Id) && !p.AlwaysAvailable && p.IsInStock)
+                .Where(p =>
+                    allIds.Contains(p.Id) &&
+                    (!p.IsAvailable ||
+                     (!p.AlwaysAvailable && outOfStockIds.Contains(p.Id))) &&
+                    p.IsInStock)
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(p => p.IsInStock, false),
                     cancellationToken);
