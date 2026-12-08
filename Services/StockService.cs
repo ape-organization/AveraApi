@@ -88,14 +88,11 @@ namespace PharmacyAPI.Services
 
             await _context.SaveChangesAsync(cancellationToken);
 
-            var stockStatusChanged = await RefreshStockStatus(
-                productIds,
-                cancellationToken);
-
             await dbTransaction.CommitAsync(cancellationToken);
 
-            if (stockStatusChanged)
-                _cache.Invalidate();
+            // "In stock" is calculated from the stock, so cached product
+            // lists are stale now.
+            _cache.Invalidate();
 
             return (await GetTransaction(transaction.Id, cancellationToken))!;
         }
@@ -245,49 +242,6 @@ namespace PharmacyAPI.Services
                     x => x.Id,
                     x => x.Received - x.Sold,
                     cancellationToken);
-        }
-
-        public async Task<bool> RefreshStockStatus(
-            IEnumerable<int> productIds,
-            CancellationToken cancellationToken = default)
-        {
-            var remaining = await GetRemaining(productIds, cancellationToken);
-
-            var allIds = remaining.Keys.ToList();
-
-            var inStockIds = remaining
-                .Where(x => x.Value > 0)
-                .Select(x => x.Key)
-                .ToList();
-
-            var outOfStockIds = remaining
-                .Where(x => x.Value <= 0)
-                .Select(x => x.Key)
-                .ToList();
-
-            // IsInStock = IsAvailable && (AlwaysAvailable || remaining > 0)
-            // Only touch rows whose flag actually changes.
-            var changed = await _context.Products
-                .Where(p =>
-                    allIds.Contains(p.Id) &&
-                    p.IsAvailable &&
-                    (p.AlwaysAvailable || inStockIds.Contains(p.Id)) &&
-                    !p.IsInStock)
-                .ExecuteUpdateAsync(
-                    s => s.SetProperty(p => p.IsInStock, true),
-                    cancellationToken);
-
-            changed += await _context.Products
-                .Where(p =>
-                    allIds.Contains(p.Id) &&
-                    (!p.IsAvailable ||
-                     (!p.AlwaysAvailable && outOfStockIds.Contains(p.Id))) &&
-                    p.IsInStock)
-                .ExecuteUpdateAsync(
-                    s => s.SetProperty(p => p.IsInStock, false),
-                    cancellationToken);
-
-            return changed > 0;
         }
 
         // =====================================================

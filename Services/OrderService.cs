@@ -184,7 +184,7 @@ namespace PharmacyAPI.Services
                     ActualPrice = p.ActualPrice,
                     DiscountPercentage = p.DiscountPercentage,
                     StockQuantity = p.StockQuantity,
-                    IsInStock = p.IsInStock,
+                    IsAvailable = p.IsAvailable,
                     AlwaysAvailable = p.AlwaysAvailable
                 })
                 .ToDictionaryAsync(p => p.Id, cancellationToken);
@@ -198,7 +198,9 @@ namespace PharmacyAPI.Services
                     $"المنتج {missingProductId} غير موجود.");
             }
 
-            var outOfStock = products.Values.FirstOrDefault(p => !p.IsInStock);
+            // Switched off by the admin. The real stock is checked below;
+            // together they're the same rule as ProductService.InStock.
+            var outOfStock = products.Values.FirstOrDefault(p => !p.IsAvailable);
 
             if (outOfStock != null)
             {
@@ -331,15 +333,10 @@ namespace PharmacyAPI.Services
 
             await _context.SaveChangesAsync(cancellationToken);
 
-            // Products that just sold out become out of stock.
-            var stockStatusChanged = await _stockService.RefreshStockStatus(
-                productIds,
-                cancellationToken);
-
             await dbTransaction.CommitAsync(cancellationToken);
 
-            if (stockStatusChanged)
-                _cache.Invalidate();
+            // The sold quantity changed, so "in stock" may have too.
+            _cache.Invalidate();
 
             // Notify admin without delaying the response.
             _ = SendNewOrderEmailAsync(client, products, order);
@@ -635,14 +632,10 @@ namespace PharmacyAPI.Services
 
             await _context.SaveChangesAsync(cancellationToken);
 
-            var stockStatusChanged = await _stockService.RefreshStockStatus(
-                productIds,
-                cancellationToken);
-
             await dbTransaction.CommitAsync(cancellationToken);
 
-            if (stockStatusChanged)
-                _cache.Invalidate();
+            // The sold quantity changed, so "in stock" may have too.
+            _cache.Invalidate();
         }
 
         private static decimal RoundMoney(decimal value) =>

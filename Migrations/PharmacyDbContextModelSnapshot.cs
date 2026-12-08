@@ -598,9 +598,6 @@ namespace PharmacyAPI.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("IsInStock")
-                        .HasColumnType("bit");
-
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -888,7 +885,7 @@ namespace PharmacyAPI.Migrations
             modelBuilder.Entity("PharmacyAPI.Models.StockTransactionItem", b =>
                 {
                     b.HasOne("PharmacyAPI.Models.Product", "Product")
-                        .WithMany()
+                        .WithMany("StockTransactionItems")
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -963,6 +960,8 @@ namespace PharmacyAPI.Migrations
             modelBuilder.Entity("PharmacyAPI.Models.Product", b =>
                 {
                     b.Navigation("OrderItems");
+
+                    b.Navigation("StockTransactionItems");
                 });
 
             modelBuilder.Entity("PharmacyAPI.Models.StockTransaction", b =>

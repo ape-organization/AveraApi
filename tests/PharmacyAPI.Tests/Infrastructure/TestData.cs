@@ -164,7 +164,14 @@ public sealed class TestData
         return rows[0].Int("remaining");
     }
 
-    public Task<bool> IsInStock(int productId) =>
-        _api.Db(db => Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
-            .SingleAsync(db.Products.Where(p => p.Id == productId).Select(p => p.IsInStock)));
+    // What the store shows: read through the (cached) public endpoint.
+    public async Task<bool> IsInStock(int productId)
+    {
+        using var client = _api.CreateAnonymousClient();
+
+        var product = await (await client.GetAsync($"/api/products/{productId}")
+            .Expect(HttpStatusCode.OK)).ReadJson();
+
+        return product.Bool("isInStock");
+    }
 }

@@ -16,18 +16,15 @@ namespace PharmacyAPI.Services
         private readonly PharmacyDbContext _context;
         private readonly IImageService _imageService;
         private readonly ICatalogCache _cache;
-        private readonly IStockService _stockService;
 
         public ProductService(
             IImageService imageService,
             PharmacyDbContext context,
-            ICatalogCache cache,
-            IStockService stockService)
+            ICatalogCache cache)
         {
             _imageService = imageService;
             _context = context;
             _cache = cache;
-            _stockService = stockService;
         }
 
         // Products visible in the store.
@@ -35,6 +32,20 @@ namespace PharmacyAPI.Services
             _context.Products
                 .AsNoTracking()
                 .Where(p => !p.IsDeleted);
+
+        // Can the client order it right now? Calculated in SQL on every
+        // read, the same rule the checkout applies in OrderService:
+        //   admin switch on && (always available || received - sold > 0)
+        // (sold = every order that isn't cancelled).
+        // The projections below repeat it inline, since EF can't call
+        // an expression from inside another one.
+        private static readonly Expression<Func<Product, bool>> InStock =
+            p => p.IsAvailable &&
+                 (p.AlwaysAvailable ||
+                  (p.StockTransactionItems.Sum(i => (int?)i.Quantity) ?? 0) -
+                  (p.OrderItems
+                      .Where(i => i.Order.Status != OrderStatus.Cancelled)
+                      .Sum(i => (int?)i.Quantity) ?? 0) > 0);
 
 
         // =====================================================
@@ -298,33 +309,32 @@ namespace PharmacyAPI.Services
         {
             var fromDate = DateTime.UtcNow.AddMonths(-2);
 
-            // Rank by number of distinct confirmed orders.
-            var bestSellerIds = await _context.OrderItems
-                .AsNoTracking()
-                .Where(oi =>
-                    !oi.Product.IsDeleted &&
-                    oi.Product.IsInStock &&
-                    oi.Order.Status == OrderStatus.Confirmed &&
-                    oi.Order.OrderDate >= fromDate)
-                .Select(oi => new { oi.ProductId, oi.OrderId })
-                .Distinct()
-                .GroupBy(x => x.ProductId)
-                .Select(g => new
+            // Rank in-stock products by number of distinct confirmed orders.
+            var bestSellerIds = await ActiveProducts
+                .Where(InStock)
+                .Select(p => new
                 {
-                    ProductId = g.Key,
-                    OrderCount = g.Count()
+                    p.Id,
+                    OrderCount = p.OrderItems
+                        .Where(oi =>
+                            oi.Order.Status == OrderStatus.Confirmed &&
+                            oi.Order.OrderDate >= fromDate)
+                        .Select(oi => oi.OrderId)
+                        .Distinct()
+                        .Count()
                 })
+                .Where(x => x.OrderCount > 0)
                 .OrderByDescending(x => x.OrderCount)
-                .ThenBy(x => x.ProductId)
+                .ThenBy(x => x.Id)
                 .Take(count)
-                .Select(x => x.ProductId)
+                .Select(x => x.Id)
                 .ToListAsync(cancellationToken);
 
             if (bestSellerIds.Count == 0)
                 return [];
 
             var products = await ActiveProducts
-                .Where(p => bestSellerIds.Contains(p.Id) && p.IsInStock)
+                .Where(p => bestSellerIds.Contains(p.Id))
                 .Select(MapProduct)
                 .ToListAsync(cancellationToken);
 
@@ -436,10 +446,6 @@ namespace PharmacyAPI.Services
                     Price = dto.Price,
                     ActualPrice = dto.ActualPrice,
                     StockQuantity = dto.StockQuantity,
-                    // A new product has no stock received yet, so it can't be
-                    // ordered until a stock receipt is recorded, unless it is
-                    // always available.
-                    IsInStock = dto.IsAvailable && dto.AlwaysAvailable,
                     IsAvailable = dto.IsAvailable,
                     AlwaysAvailable = dto.AlwaysAvailable,
                     DiscountPercentage = dto.DiscountPercentage,
@@ -465,7 +471,8 @@ namespace PharmacyAPI.Services
 
                 dto.Id = product.Id;
                 dto.ImageUrl = product.ImageUrl;
-                dto.IsInStock = product.IsInStock;
+                // No stock received yet: only orderable if always available.
+                dto.IsInStock = product.IsAvailable && product.AlwaysAvailable;
 
                 return dto;
             }
@@ -575,7 +582,6 @@ namespace PharmacyAPI.Services
                 product.Price = dto.Price;
                 product.ActualPrice = dto.ActualPrice;
                 product.StockQuantity = dto.StockQuantity;
-                // IsInStock is recalculated by RefreshStockStatus after the save.
                 product.IsAvailable = dto.IsAvailable ?? product.IsAvailable;
                 product.AlwaysAvailable = dto.AlwaysAvailable;
 
@@ -645,14 +651,6 @@ namespace PharmacyAPI.Services
 
                 throw;
             }
-
-            // In stock / out of stock always follows the admin switch, the
-            // real stock and "always available", so the store never shows a product as
-            // available that the checkout would then reject.
-            // After the save: the product (and its new image) is already
-            // stored, so a failure here must not delete the image.
-            if (await RefreshStockStatus(id, cancellationToken))
-                _cache.Invalidate();
 
             return true;
         }
@@ -750,24 +748,6 @@ namespace PharmacyAPI.Services
                     "السعر الفعلي يجب ان يكون اقل من السعر بعد الخصم");
         }
 
-        private async Task<bool> RefreshStockStatus(
-            int productId,
-            CancellationToken cancellationToken)
-        {
-            await using var dbTransaction =
-                await _context.Database.BeginTransactionAsync(cancellationToken);
-
-            await _stockService.LockProducts([productId], cancellationToken);
-
-            var changed = await _stockService.RefreshStockStatus(
-                [productId],
-                cancellationToken);
-
-            await dbTransaction.CommitAsync(cancellationToken);
-
-            return changed;
-        }
-
         private async Task EnsureBrandExistsAsync(
             int brandId,
             CancellationToken cancellationToken)
@@ -824,7 +804,13 @@ namespace PharmacyAPI.Services
                 NameAr = p.NameAr,
                 ActualPrice = p.ActualPrice,
                 Price = p.Price,
-                             IsInStock = p.IsInStock,
+                // Same rule as InStock.
+                IsInStock = p.IsAvailable &&
+                    (p.AlwaysAvailable ||
+                     (p.StockTransactionItems.Sum(i => (int?)i.Quantity) ?? 0) -
+                     (p.OrderItems
+                         .Where(i => i.Order.Status != OrderStatus.Cancelled)
+                         .Sum(i => (int?)i.Quantity) ?? 0) > 0),
 
                 ImageUrl = p.ImageUrl,
 
@@ -854,7 +840,13 @@ namespace PharmacyAPI.Services
                 ActualPrice = p.ActualPrice,
                 Price = p.Price,
                 StockQuantity = p.StockQuantity,
-                IsInStock = p.IsInStock,
+                // Same rule as InStock.
+                IsInStock = p.IsAvailable &&
+                    (p.AlwaysAvailable ||
+                     (p.StockTransactionItems.Sum(i => (int?)i.Quantity) ?? 0) -
+                     (p.OrderItems
+                         .Where(i => i.Order.Status != OrderStatus.Cancelled)
+                         .Sum(i => (int?)i.Quantity) ?? 0) > 0),
                 IsAvailable = p.IsAvailable,
                 AlwaysAvailable = p.AlwaysAvailable,
 

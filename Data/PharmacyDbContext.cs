@@ -178,7 +178,7 @@ namespace PharmacyAPI.Data
 
             modelBuilder.Entity<StockTransactionItem>()
                 .HasOne(i => i.Product)
-                .WithMany()
+                .WithMany(p => p.StockTransactionItems)
                 .HasForeignKey(i => i.ProductId)
                 .OnDelete(DeleteBehavior.Restrict);
 

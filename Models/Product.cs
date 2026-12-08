@@ -20,12 +20,9 @@ namespace PharmacyAPI.Models
 
         public int StockQuantity { get; set; }
 
-        /// <summary>
-        /// Whether the client can order the product right now. Calculated,
-        /// never set by hand (see StockService.RefreshStockStatus):
-        ///   IsAvailable && (AlwaysAvailable || remaining stock > 0)
-        /// </summary>
-        public bool IsInStock { get; set; } = true;
+        // "In stock" isn't stored: it's calculated on every read
+        // (see ProductService.InStock):
+        //   IsAvailable && (AlwaysAvailable || remaining stock > 0)
 
         /// <summary>
         /// Admin switch: false takes the product off sale whatever the
@@ -102,6 +99,9 @@ namespace PharmacyAPI.Models
 
         public ICollection<OrderItem> OrderItems { get; set; }
             = new List<OrderItem>();
+
+        public ICollection<StockTransactionItem> StockTransactionItems { get; set; }
+            = new List<StockTransactionItem>();
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 }

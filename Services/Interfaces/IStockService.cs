@@ -41,13 +41,5 @@ namespace PharmacyAPI.Services.Interfaces
         Task<Dictionary<int, int>> GetRemaining(
             IEnumerable<int> productIds,
             CancellationToken cancellationToken = default);
-
-        /// <summary>
-        /// Sets IsInStock from the remaining quantity ("always available"
-        /// products are always in stock). Returns true if any product changed.
-        /// </summary>
-        Task<bool> RefreshStockStatus(
-            IEnumerable<int> productIds,
-            CancellationToken cancellationToken = default);
     }
 }
