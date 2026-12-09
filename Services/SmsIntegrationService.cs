@@ -1,6 +1,5 @@
 ﻿using System.Globalization;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
@@ -14,16 +13,11 @@ namespace PharmacyAPI.Services
     public class SmsIntegrationService : ISmsIntegrationService
     {
         private const int OtpLength = 6;
-        private const int MaxAttempts = 5;
         private const string DefaultErrorEmail = "ereny.karam.noshy@gmail.com";
 
-        private static readonly TimeSpan OtpLifetime = TimeSpan.FromMinutes(5);
+        // Used only if the provider's expiresAt is missing or unreasonable.
+        private static readonly TimeSpan DefaultOtpLifetime = TimeSpan.FromMinutes(5);
         private static readonly TimeSpan ResendCooldown = TimeSpan.FromSeconds(60);
-
-        // When the user asks for a resend and the current code still has at least
-        // this much time left, the SAME code is sent again instead of a new one.
-        // This way an older SMS that arrives late still contains a valid code.
-        private static readonly TimeSpan MinRemainingToReuse = TimeSpan.FromMinutes(2);
 
         private const string CostCacheKey = "sms-cost-total";
         private static readonly TimeSpan CostCacheLifetime = TimeSpan.FromMinutes(5);
@@ -93,10 +87,11 @@ namespace PharmacyAPI.Services
         }
 
         // ------------------------------------------------------------------
-        // OTP
+        // OTP (the provider generates, sends, stores and verifies the code;
+        // we only remember which otpId belongs to which phone number)
         // ------------------------------------------------------------------
 
-        public async Task<SmsResponse> SendOtpAsync(
+        public async Task<OtpSendResponse> SendOtpAsync(
             string phoneNumber,
             CancellationToken cancellationToken = default)
         {
@@ -110,15 +105,7 @@ namespace PharmacyAPI.Services
             var otpKey = OtpKey(normalizedPhone);
             var cooldownKey = CooldownKey(normalizedPhone);
 
-            string otp;
-
-            // 1) Reserve the cooldown and store the OTP BEFORE calling the SMS provider.
-            //    Previously the OTP was cached only after the provider answered, so if the
-            //    provider was slow, timed out, returned an error after sending, or the client
-            //    disconnected, the SMS arrived but the code was never saved
-            //    -> "OTP is invalid or expired."
-            //    Doing check + set inside a lock also stops a double-tap from generating
-            //    two different codes at the same time.
+            // Check + set inside a lock so a double-tap can't send two codes.
             lock (OtpLock)
             {
                 if (_cache.TryGetValue(cooldownKey, out _))
@@ -127,41 +114,23 @@ namespace PharmacyAPI.Services
                         "Please wait before requesting another OTP.");
                 }
 
-                var now = DateTimeOffset.UtcNow;
-
-                if (_cache.TryGetValue(otpKey, out OtpEntry? existing)
-                    && existing is not null
-                    && existing.Attempts < MaxAttempts
-                    && existing.ExpiresAt - now >= MinRemainingToReuse)
-                {
-                    // Resend the same code; keep its expiry and attempt count
-                    // so resending can't be used to reset the brute-force limit.
-                    otp = existing.Code;
-                }
-                else
-                {
-                    var entry = new OtpEntry(GenerateOtp(), now.Add(OtpLifetime));
-                    _cache.Set(otpKey, entry, entry.ExpiresAt);
-                    otp = entry.Code;
-                }
-
                 _cache.Set(cooldownKey, true, ResendCooldown);
             }
 
-            // 2) Send the SMS (outside the lock, since it is slow network I/O).
             try
             {
+                // ASSUMPTION: endpoint and body field names are inferred from the
+                // provider's response (phone, senderId, appName). Adjust if the
+                // provider docs say otherwise.
                 var request = new
                 {
-                    // The original number is sent to the provider unchanged,
-                    // so the provider receives exactly the format it got before.
-                    phone=phoneNumber,
-                    message = $"Avera\nOTP: رمز التحقق {otp}",
-                    senderIdId = _smsSenderId
+                    phone = phoneNumber,
+                    senderId = _smsSenderName,
+                    appName = _smsSenderName
                 };
 
                 using var response = await _httpClient.PostAsJsonAsync(
-                    _smsApiUrl + "api/messages",
+                    _smsApiUrl + "api/otp/send",
                     request,
                     cancellationToken);
 
@@ -177,99 +146,116 @@ namespace PharmacyAPI.Services
                     response.EnsureSuccessStatusCode();
                 }
 
-                _logger.LogInformation("SMS API response (OTP): {Response}", json);
+                var result = JsonSerializer.Deserialize<OtpSendResponse>(json, JsonOptions);
 
-                var smsResponse = JsonSerializer.Deserialize<SmsResponse>(json, JsonOptions);
-
-                if (smsResponse == null)
+                if (result is null || string.IsNullOrWhiteSpace(result.OtpId))
                 {
                     throw new InvalidOperationException(
                         "Invalid response received from SMS provider.");
                 }
 
-                return smsResponse;
+                // Keep the otpId until the provider says the code expires.
+                // A resend creates a new otpId and replaces the old one.
+                var ttl = result.ExpiresAt - DateTimeOffset.UtcNow;
+                if (ttl <= TimeSpan.Zero || ttl > TimeSpan.FromHours(1))
+                {
+                    ttl = DefaultOtpLifetime;
+                }
+
+                _cache.Set(otpKey, result.OtpId, ttl);
+
+                return result;
             }
             catch
             {
                 // Let the user retry immediately.
-                // The OTP itself is kept on purpose: the SMS may have been delivered even
-                // though we didn't get a proper response, and the retry will resend the
-                // same code (see the reuse rule above), so whichever SMS arrives works.
                 _cache.Remove(cooldownKey);
                 throw;
             }
         }
 
-        public OtpVerificationResult VerifyOtp(
+        public async Task<OtpVerificationResult> VerifyOtpAsync(
             string phoneNumber,
-            string enteredOtp)
+            string enteredOtp,
+            CancellationToken cancellationToken = default)
         {
+            var normalizedPhone = NormalizePhone(phoneNumber);
+            var otpKey = OtpKey(normalizedPhone);
+            var code = NormalizeOtp(enteredOtp);
+
+            if (!_cache.TryGetValue(otpKey, out string? otpId) || string.IsNullOrEmpty(otpId))
+            {
+                return Fail("OTP is invalid or expired.", 0);
+            }
+
+            if (code.Length != OtpLength)
+            {
+                // Don't spend a provider attempt on obviously malformed input.
+                return Fail("Incorrect OTP.", 0);
+            }
+
+            using var response = await _httpClient.PostAsJsonAsync(
+                _smsApiUrl + "api/otp/verify",
+                new { otpId, code },
+                cancellationToken);
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            OtpVerifyResponse? result = null;
             try
             {
-                var normalizedPhone = NormalizePhone(phoneNumber);
-                var otpKey = OtpKey(normalizedPhone);
-                var code = NormalizeOtp(enteredOtp);
-
-                // The lock makes "read attempts -> compare -> increment" atomic, so parallel
-                // requests can't bypass the 5-attempt limit or corrupt the counter.
-                lock (OtpLock)
-                {
-                    if (!_cache.TryGetValue(otpKey, out OtpEntry? entry)
-                        || entry is null
-                        || entry.ExpiresAt <= DateTimeOffset.UtcNow)
-                    {
-                        _logger.LogInformation(
-                            "OTP not found or expired for key {Key} (process {ProcessId}).",
-                            otpKey,
-                            Environment.ProcessId);
-
-                        return Fail("OTP is invalid or expired.", 0);
-                    }
-
-                    if (entry.Attempts >= MaxAttempts)
-                    {
-                        _cache.Remove(otpKey);
-                        return Fail("Too many incorrect attempts. Please request a new OTP.", 0);
-                    }
-
-                    if (code.Length == OtpLength && FixedTimeEquals(entry.Code, code))
-                    {
-                        _cache.Remove(otpKey);
-                        _cache.Remove(CooldownKey(normalizedPhone));
-
-                        return new OtpVerificationResult
-                        {
-                            Success = true,
-                            Message = "OTP verified successfully.",
-                            AttemptsRemaining = MaxAttempts - entry.Attempts
-                        };
-                    }
-
-                    // IMemoryCache stores the object by reference,
-                    // so updating it here updates the cached entry directly.
-                    entry.Attempts++;
-
-                    var remaining = MaxAttempts - entry.Attempts;
-
-                    if (remaining <= 0)
-                    {
-                        _cache.Remove(otpKey);
-                        return Fail("Too many incorrect attempts. Please request a new OTP.", 0);
-                    }
-
-                    return Fail("Incorrect OTP.", remaining);
-                }
+                result = JsonSerializer.Deserialize<OtpVerifyResponse>(json, JsonOptions);
             }
-            catch (Exception ex)
+            catch (JsonException)
             {
-                _logger.LogError(ex, "Error while verifying OTP.");
+                // handled below
+            }
 
-                // Fire-and-forget, but safely: any failure is logged instead of lost.
-                _ = NotifyErrorAsync("otp error", ex.ToString());
+            // The provider may answer 4xx for expired/locked codes, so a parsable
+            // body with a status wins over the HTTP status code.
+            if (result is null || string.IsNullOrWhiteSpace(result.Status))
+            {
+                _logger.LogWarning(
+                    "SMS provider returned {StatusCode} while verifying OTP: {Response}",
+                    (int)response.StatusCode,
+                    json);
 
-                return Fail("An error occurred while verifying the OTP.", 0);
+                response.EnsureSuccessStatusCode();
+
+                throw new InvalidOperationException(
+                    "Invalid response received from SMS provider.");
+            }
+
+            switch (result.Status.ToLowerInvariant())
+            {
+                case "verified" when result.Verified:
+                    _cache.Remove(otpKey);
+                    _cache.Remove(CooldownKey(normalizedPhone));
+
+                    return new OtpVerificationResult
+                    {
+                        Success = true,
+                        Message = "OTP verified successfully.",
+                        AttemptsRemaining = result.AttemptsLeft
+                    };
+
+                case "pending":
+                    return Fail("Incorrect OTP.", result.AttemptsLeft);
+
+                case "expired":
+                    _cache.Remove(otpKey);
+                    return Fail("OTP is invalid or expired.", 0);
+
+                case "locked":
+                    _cache.Remove(otpKey);
+                    return Fail("Too many incorrect attempts. Please request a new OTP.", 0);
+
+                default:
+                    _logger.LogWarning("Unexpected OTP verify status: {Response}", json);
+                    return Fail("OTP is invalid or expired.", 0);
             }
         }
+
 
         // ------------------------------------------------------------------
         // Other SMS operations
@@ -371,11 +357,6 @@ namespace PharmacyAPI.Services
 
         private static string CooldownKey(string normalizedPhone) => $"otp-cooldown:{normalizedPhone}";
 
-        private static string GenerateOtp() =>
-            RandomNumberGenerator
-                .GetInt32(100000, 1000000)
-                .ToString(CultureInfo.InvariantCulture);
-
         /// <summary>
         /// Turns "+20 100 123 4567", "00201001234567", "01001234567" and
         /// "٠١٠٠١٢٣٤٥٦٧" into the same value "201001234567", so the cache key
@@ -456,12 +437,6 @@ namespace PharmacyAPI.Services
             return sb.ToString();
         }
 
-        // Constant-time comparison so response timing can't leak how many digits matched.
-        private static bool FixedTimeEquals(string a, string b) =>
-            CryptographicOperations.FixedTimeEquals(
-                Encoding.ASCII.GetBytes(a),
-                Encoding.ASCII.GetBytes(b));
-
         private static OtpVerificationResult Fail(string message, int attemptsRemaining) =>
             new()
             {
@@ -480,21 +455,6 @@ namespace PharmacyAPI.Services
             {
                 _logger.LogError(ex, "Failed to send error notification email.");
             }
-        }
-
-        private sealed class OtpEntry
-        {
-            public OtpEntry(string code, DateTimeOffset expiresAt)
-            {
-                Code = code;
-                ExpiresAt = expiresAt;
-            }
-
-            public string Code { get; }
-
-            public DateTimeOffset ExpiresAt { get; }
-
-            public int Attempts { get; set; }
         }
     }
 }

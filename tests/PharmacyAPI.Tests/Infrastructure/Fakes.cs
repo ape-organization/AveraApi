@@ -35,6 +35,18 @@ public sealed class FakeEmailService : IEmailService
 
 public sealed record SentSms(string PhoneNumber, string Message);
 
+/// <summary>State the fake provider keeps for one OTP.</summary>
+public sealed class FakeOtp(string code, DateTimeOffset expiresAt)
+{
+    public string Code { get; } = code;
+
+    public DateTimeOffset ExpiresAt { get; } = expiresAt;
+
+    public int Attempts { get; set; }
+
+    public string Status { get; set; } = "pending";
+}
+
 /// <summary>
 /// Plays the SMS provider: records every message and answers like the
 /// real API. <see cref="Fail"/> makes the next calls fail with a 500.
@@ -42,6 +54,8 @@ public sealed record SentSms(string PhoneNumber, string Message);
 public sealed class FakeSmsHandler : HttpMessageHandler
 {
     public ConcurrentQueue<SentSms> Sent { get; } = new();
+
+    public ConcurrentDictionary<string, FakeOtp> Otps { get; } = new();
 
     public bool Fail { get; set; }
 
@@ -77,6 +91,59 @@ public sealed class FakeSmsHandler : HttpMessageHandler
                 smsPartCount = 1,
                 status = "Sent",
                 createdAt = DateTime.UtcNow.ToString("O")
+            });
+        }
+
+        if (request.Method == HttpMethod.Post && path.EndsWith("/api/otp/send"))
+        {
+            var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement;
+            var phone = json.GetProperty("phone").GetString()!;
+            var code = Random.Shared.Next(100000, 1000000).ToString();
+            var otpId = Guid.NewGuid().ToString();
+            var expiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
+
+            Otps[otpId] = new FakeOtp(code, expiresAt);
+            Sent.Enqueue(new SentSms(phone, $"OTP: {code}"));
+
+            return Json(new
+            {
+                otpId,
+                phone,
+                senderId = "Avera",
+                appName = "Avera",
+                expiresAt,
+                status = "pending",
+                error = (string?)null
+            });
+        }
+
+        if (request.Method == HttpMethod.Post && path.EndsWith("/api/otp/verify"))
+        {
+            var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement;
+            var otpId = json.GetProperty("otpId").GetString()!;
+            var code = json.GetProperty("code").GetString()!;
+
+            if (!Otps.TryGetValue(otpId, out var otp))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+            string status;
+            if (otp.Status == "verified") status = "locked";
+            else if (otp.ExpiresAt <= DateTimeOffset.UtcNow) status = "expired";
+            else if (otp.Attempts >= 5) status = "locked";
+            else if (otp.Code == code) status = otp.Status = "verified";
+            else
+            {
+                otp.Attempts++;
+                status = otp.Attempts >= 5 ? "locked" : "pending";
+            }
+
+            return Json(new
+            {
+                otpId,
+                verified = status == "verified",
+                status,
+                attemptsLeft = Math.Max(0, 5 - otp.Attempts),
+                message = status
             });
         }
 

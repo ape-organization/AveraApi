@@ -4,13 +4,14 @@ namespace PharmacyAPI.Services.Interfaces
 {
     public interface ISmsIntegrationService
     {
-        Task<SmsResponse> SendOtpAsync(
+        Task<OtpSendResponse> SendOtpAsync(
             string phoneNumber,
             CancellationToken cancellationToken = default);
 
-        OtpVerificationResult VerifyOtp(
+        Task<OtpVerificationResult> VerifyOtpAsync(
             string phoneNumber,
-            string enteredOtp);
+            string enteredOtp,
+            CancellationToken cancellationToken = default);
 
         Task<SmsResponse> SendMessageAsync(
             string phoneNumber,

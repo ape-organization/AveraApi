@@ -29,16 +29,26 @@ namespace PharmacyAPI.Controllers
         [HttpPost("verify-otp")]
         [AllowAnonymous]
         [EnableRateLimiting(RateLimitPolicies.Otp)]
-        public IActionResult VerifyOtp(SmsRequest request)
+        public async Task<IActionResult> VerifyOtp(
+            SmsRequest request,
+            CancellationToken cancellationToken)
         {
-            var result = _smsService.VerifyOtp(
-                request.PhoneNumber,
-                request.Otp);
+            try
+            {
+                var result = await _smsService.VerifyOtpAsync(
+                    request.PhoneNumber,
+                    request.Otp,
+                    cancellationToken);
 
-            if (!result.Success)
-                return BadRequest(result);
+                if (!result.Success)
+                    return BadRequest(result);
 
-            return Ok(result);
+                return Ok(result);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+            {
+                return ProviderFailed(ex);
+            }
         }
 
         // ============================================================
