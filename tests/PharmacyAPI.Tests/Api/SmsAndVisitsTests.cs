@@ -109,7 +109,7 @@ public partial class SmsAndVisitsTests(ApiFactory api)
         await admin.PostAsJsonAsync("/api/sms/send-message", new { phoneNumber = "01000000000" }).Expect(HttpStatusCode.OK);
 
         var cost = await (await admin.GetAsync("/api/sms/cost").Expect(HttpStatusCode.OK)).ReadJson();
-        Assert.Equal(42, cost.GetProperty("data").Int("totalSmsPartCount"));
+        Assert.Equal(42, cost.GetProperty("data").Int("credit"));
 
         var requests = api.Sms.CostRequests;
         await admin.GetAsync("/api/sms/cost").Expect(HttpStatusCode.OK);

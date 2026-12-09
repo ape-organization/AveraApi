@@ -74,6 +74,19 @@ namespace PharmacyAPI.Services
                 ?? throw new InvalidOperationException(
                     "SmsIntegration:senderName is not configured.");
 
+            // Sent on every request to the SMS provider as "Authorization: Bearer <token>".
+            // Set it outside source control (env var SmsIntegration__Token or user-secrets).
+            var token = configuration["SmsIntegration:Token"];
+
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                throw new InvalidOperationException(
+                    "SmsIntegration:Token is not configured.");
+            }
+
+            _httpClient.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token.Trim());
+
             // Optional settings with safe defaults.
             _defaultCountryCode = configuration["SmsIntegration:DefaultCountryCode"] ?? "20";
             _errorEmail = configuration["SmsIntegration:ErrorEmail"] ?? DefaultErrorEmail;
@@ -142,14 +155,13 @@ namespace PharmacyAPI.Services
                 {
                     // The original number is sent to the provider unchanged,
                     // so the provider receives exactly the format it got before.
-                    phoneNumber,
+                    phone=phoneNumber,
                     message = $"Avera\nOTP: رمز التحقق {otp}",
-                    senderId = _smsSenderId,
-                    senderName = _smsSenderName
+                    senderIdId = _smsSenderId
                 };
 
                 using var response = await _httpClient.PostAsJsonAsync(
-                    _smsApiUrl + "api/sms/send",
+                    _smsApiUrl + "api/messages",
                     request,
                     cancellationToken);
 
@@ -270,14 +282,13 @@ namespace PharmacyAPI.Services
         {
             var request = new
             {
-                phoneNumber,
-                message,
-                senderId = _smsSenderId,
-                senderName = _smsSenderName
+                phone=phoneNumber,
+               message= message,
+                senderIdId = _smsSenderId
             };
 
             using var response = await _httpClient.PostAsJsonAsync(
-                _smsApiUrl + "api/sms/send",
+                _smsApiUrl + "api/messages",
                 request,
                 cancellationToken);
 
@@ -307,9 +318,7 @@ namespace PharmacyAPI.Services
             }
 
             var address = _smsApiUrl
-                + "api/sms/sender-names/"
-                + Uri.EscapeDataString(_smsSenderName)
-                + "/sms-part-count-total";
+                + "api/users/me/sender-ids";
 
             // Fail fast instead of waiting on the HttpClient default (100s),
             // which is longer than the gateway timeout and ends in a 504.
@@ -322,13 +331,20 @@ namespace PharmacyAPI.Services
 
                 response.EnsureSuccessStatusCode();
 
-                var costResponse = await response.Content
-                    .ReadFromJsonAsync<SmsCostResponse>(JsonOptions, timeoutCts.Token);
+                // The provider returns an array with one entry per sender id.
+                var senders = await response.Content
+                    .ReadFromJsonAsync<SmsCostResponse[]>(JsonOptions, timeoutCts.Token);
+
+                // Pick the configured sender (by id, falling back to name).
+                var costResponse = senders?.FirstOrDefault(s =>
+                        s.Id.ToString(CultureInfo.InvariantCulture) == _smsSenderId.Trim())
+                    ?? senders?.FirstOrDefault(s =>
+                        string.Equals(s.Name, _smsSenderName, StringComparison.OrdinalIgnoreCase));
 
                 if (costResponse == null)
                 {
                     throw new InvalidOperationException(
-                        "Invalid response received from SMS provider.");
+                        "Configured sender id was not found in the SMS provider response.");
                 }
 
                 _cache.Set(CostCacheKey, costResponse, CostCacheLifetime);

@@ -59,6 +59,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         Environment.SetEnvironmentVariable("Orders__AdminNotificationEmail", NotificationEmail);
         Environment.SetEnvironmentVariable("SmsIntegration__Link", "http://sms.tests.local/");
         Environment.SetEnvironmentVariable("SmsIntegration__ErrorEmail", "errors@tests.local");
+        Environment.SetEnvironmentVariable("SmsIntegration__Token", "test-sms-token");
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

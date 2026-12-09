@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "targets": {
     "net10.0": {
       "Azure.Core/1.50.0": {
@@ -4050,23 +4050,23 @@
     ]
   },
   "packageFolders": {
-    "C:\\Users\\Pola\\.nuget\\packages\\": {},
+    "C:\\Users\\MY LAP SHOP\\.nuget\\packages\\": {},
     "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
   },
   "project": {
     "version": "0.0.0",
     "restore": {
-      "projectUniqueName": "D:\\GitHub\\cosmeticsAPI\\PharmacyAPI.csproj",
+      "projectUniqueName": "G:\\GitHub\\AveraApi\\PharmacyAPI.csproj",
       "projectName": "PharmacyAPI",
-      "projectPath": "D:\\GitHub\\cosmeticsAPI\\PharmacyAPI.csproj",
-      "packagesPath": "C:\\Users\\Pola\\.nuget\\packages\\",
-      "outputPath": "D:\\GitHub\\cosmeticsAPI\\obj\\",
+      "projectPath": "G:\\GitHub\\AveraApi\\PharmacyAPI.csproj",
+      "packagesPath": "C:\\Users\\MY LAP SHOP\\.nuget\\packages\\",
+      "outputPath": "G:\\GitHub\\AveraApi\\obj\\",
       "projectStyle": "PackageReference",
       "fallbackFolders": [
         "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
       ],
       "configFilePaths": [
-        "C:\\Users\\Pola\\AppData\\Roaming\\NuGet\\NuGet.Config",
+        "C:\\Users\\MY LAP SHOP\\AppData\\Roaming\\NuGet\\NuGet.Config",
         "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
         "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
       ],
@@ -4079,6 +4079,7 @@
       },
       "frameworks": {
         "net10.0": {
+          "framework": "net10.0",
           "targetAlias": "net10.0",
           "projectReferences": {}
         }
@@ -4093,10 +4094,11 @@
         "auditLevel": "low",
         "auditMode": "all"
       },
-      "SdkAnalysisLevel": "10.0.100"
+      "SdkAnalysisLevel": "11.0.100"
     },
     "frameworks": {
       "net10.0": {
+        "framework": "net10.0",
         "targetAlias": "net10.0",
         "dependencies": {
           "GoogleAuthenticator": {
@@ -4167,7 +4169,7 @@
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.110/PortableRuntimeIdentifierGraph.json",
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100/PortableRuntimeIdentifierGraph.json",
         "packagesToPrune": {
           "Microsoft.AspNetCore": "(,10.0.32767]",
           "Microsoft.AspNetCore.Antiforgery": "(,10.0.32767]",

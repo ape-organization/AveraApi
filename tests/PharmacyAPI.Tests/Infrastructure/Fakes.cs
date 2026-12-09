@@ -80,10 +80,13 @@ public sealed class FakeSmsHandler : HttpMessageHandler
             });
         }
 
-        if (request.Method == HttpMethod.Get && path.EndsWith("/sms-part-count-total"))
+        if (request.Method == HttpMethod.Get && path.EndsWith("/api/users/me/sender-ids"))
         {
             Interlocked.Increment(ref CostRequests);
-            return Json(new { senderName = "PinkyAura", totalSmsPartCount = 42 });
+            return Json(new object[]
+            {
+                new { credit = 42, id = 1, name = "My Order", services = new[] { "messages" } }
+            });
         }
 
         return new HttpResponseMessage(HttpStatusCode.NotFound);
