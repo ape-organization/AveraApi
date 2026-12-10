@@ -72,7 +72,7 @@ public sealed class TestData
     {
         using var form = ProductForm(
             name ?? Unique("prod"), brandId, price, cost, discount, maxPerOrder,
-            alwaysAvailable, subCategoryIds);
+            alwaysAvailable ? "AlwaysAvailable" : "ByStock", subCategoryIds);
 
         var response = await _admin.PostAsync("/api/products", form).Expect(HttpStatusCode.Created);
         return (await response.ReadJson()).Int("id");
@@ -85,10 +85,9 @@ public sealed class TestData
         decimal cost,
         decimal discount = 0,
         int maxPerOrder = 0,
-        bool alwaysAvailable = false,
+        string? availability = "ByStock",
         int[]? subCategoryIds = null,
-        string nameAr = "منتج",
-        bool? isAvailable = true)
+        string nameAr = "منتج")
     {
         var form = new MultipartFormDataContent
         {
@@ -98,13 +97,12 @@ public sealed class TestData
             { new StringContent(cost.ToString(CultureInfo.InvariantCulture)), "ActualPrice" },
             { new StringContent(discount.ToString(CultureInfo.InvariantCulture)), "DiscountPercentage" },
             { new StringContent(maxPerOrder.ToString(CultureInfo.InvariantCulture)), "StockQuantity" },
-            { new StringContent(alwaysAvailable ? "true" : "false"), "AlwaysAvailable" },
             { new StringContent(brandId.ToString(CultureInfo.InvariantCulture)), "BrandId" }
         };
 
         // Null = leave the field out (an update keeps the current value).
-        if (isAvailable.HasValue)
-            form.Add(new StringContent(isAvailable.Value ? "true" : "false"), "IsAvailable");
+        if (availability != null)
+            form.Add(new StringContent(availability), "Availability");
 
         foreach (var id in subCategoryIds ?? [])
             form.Add(new StringContent(id.ToString(CultureInfo.InvariantCulture)), "SubCategoryIds");

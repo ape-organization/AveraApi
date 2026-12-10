@@ -16,15 +16,9 @@
         public int StockQuantity { get; set; }
 
         /// <summary>
-        /// Admin switch: false takes the product off sale.
         /// Null = keep the current value.
         /// </summary>
-        public bool? IsAvailable { get; set; }
-
-        /// <summary>
-        /// Never shown as out of stock, even when the stock runs out.
-        /// </summary>
-        public bool AlwaysAvailable { get; set; } = false;
+        public ProductAvailability? Availability { get; set; }
 
         public decimal DiscountPercentage { get; set; } = 0;
 

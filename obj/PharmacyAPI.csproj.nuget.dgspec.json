@@ -1,23 +1,23 @@
 {
   "format": 1,
   "restore": {
-    "G:\\GitHub\\AveraApi\\PharmacyAPI.csproj": {}
+    "D:\\GitHub\\cosmeticsAPI\\PharmacyAPI.csproj": {}
   },
   "projects": {
-    "G:\\GitHub\\AveraApi\\PharmacyAPI.csproj": {
+    "D:\\GitHub\\cosmeticsAPI\\PharmacyAPI.csproj": {
       "version": "0.0.0",
       "restore": {
-        "projectUniqueName": "G:\\GitHub\\AveraApi\\PharmacyAPI.csproj",
+        "projectUniqueName": "D:\\GitHub\\cosmeticsAPI\\PharmacyAPI.csproj",
         "projectName": "PharmacyAPI",
-        "projectPath": "G:\\GitHub\\AveraApi\\PharmacyAPI.csproj",
-        "packagesPath": "C:\\Users\\MY LAP SHOP\\.nuget\\packages\\",
-        "outputPath": "G:\\GitHub\\AveraApi\\obj\\",
+        "projectPath": "D:\\GitHub\\cosmeticsAPI\\PharmacyAPI.csproj",
+        "packagesPath": "C:\\Users\\Pola\\.nuget\\packages\\",
+        "outputPath": "D:\\GitHub\\cosmeticsAPI\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
         ],
         "configFilePaths": [
-          "C:\\Users\\MY LAP SHOP\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Users\\Pola\\AppData\\Roaming\\NuGet\\NuGet.Config",
           "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
           "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
         ],
@@ -30,7 +30,6 @@
         },
         "frameworks": {
           "net10.0": {
-            "framework": "net10.0",
             "targetAlias": "net10.0",
             "projectReferences": {}
           }
@@ -45,11 +44,10 @@
           "auditLevel": "low",
           "auditMode": "all"
         },
-        "SdkAnalysisLevel": "11.0.100"
+        "SdkAnalysisLevel": "10.0.100"
       },
       "frameworks": {
         "net10.0": {
-          "framework": "net10.0",
           "targetAlias": "net10.0",
           "dependencies": {
             "GoogleAuthenticator": {
@@ -66,31 +64,35 @@
             },
             "Microsoft.AspNetCore.Identity.EntityFrameworkCore": {
               "target": "Package",
-              "version": "[10.0.13, )"
+              "version": "[10.0.16, )"
             },
             "Microsoft.AspNetCore.OpenApi": {
               "target": "Package",
               "version": "[10.0.13, )"
             },
+            "Microsoft.Bcl.Cryptography": {
+              "target": "Package",
+              "version": "[10.0.16, )"
+            },
             "Microsoft.EntityFrameworkCore": {
               "target": "Package",
-              "version": "[10.0.13, )"
+              "version": "[10.0.16, )"
             },
             "Microsoft.EntityFrameworkCore.Design": {
               "include": "Runtime, Build, Native, ContentFiles, Analyzers, BuildTransitive",
               "suppressParent": "All",
               "target": "Package",
-              "version": "[10.0.13, )"
+              "version": "[10.0.16, )"
             },
             "Microsoft.EntityFrameworkCore.SqlServer": {
               "target": "Package",
-              "version": "[10.0.13, )"
+              "version": "[10.0.16, )"
             },
             "Microsoft.EntityFrameworkCore.Tools": {
               "include": "Runtime, Build, Native, ContentFiles, Analyzers, BuildTransitive",
               "suppressParent": "All",
               "target": "Package",
-              "version": "[10.0.13, )"
+              "version": "[10.0.16, )"
             },
             "Swashbuckle.AspNetCore": {
               "target": "Package",
@@ -120,7 +122,7 @@
               "privateAssets": "all"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100/PortableRuntimeIdentifierGraph.json",
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.110/PortableRuntimeIdentifierGraph.json",
           "packagesToPrune": {
             "Microsoft.AspNetCore": "(,10.0.32767]",
             "Microsoft.AspNetCore.Antiforgery": "(,10.0.32767]",

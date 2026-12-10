@@ -459,7 +459,7 @@ public class OrderAndStockTests(ApiFactory api)
             .Expect(HttpStatusCode.BadRequest);
 
         var row = (await (await _admin.GetAsync($"/api/stock/remaining?productId={id}").Expect(HttpStatusCode.OK)).ReadJson())[0];
-        Assert.True(row.Bool("alwaysAvailable"));
+        Assert.Equal("AlwaysAvailable", row.Str("availability"));
     }
 
     [Fact]
@@ -469,7 +469,7 @@ public class OrderAndStockTests(ApiFactory api)
         var name = TestData.Unique("aa");
         var id = await _data.Product(brandId, price: 10, cost: 5, alwaysAvailable: true, name: name);
 
-        using (var form = TestData.ProductForm(name, brandId, 10, 5, alwaysAvailable: false))
+        using (var form = TestData.ProductForm(name, brandId, 10, 5, availability: "ByStock"))
             await _admin.PutAsync($"/api/products/{id}", form).Expect(HttpStatusCode.NoContent);
         Assert.False(await _data.IsInStock(id));
 
@@ -477,7 +477,7 @@ public class OrderAndStockTests(ApiFactory api)
         await client.PostAsJsonAsync("/api/orders", TestData.OrderBody(TestData.NewPhone(), 10, (id, 1)))
             .Expect(HttpStatusCode.BadRequest);
 
-        using (var form = TestData.ProductForm(name, brandId, 10, 5, alwaysAvailable: true))
+        using (var form = TestData.ProductForm(name, brandId, 10, 5, availability: "AlwaysAvailable"))
             await _admin.PutAsync($"/api/products/{id}", form).Expect(HttpStatusCode.NoContent);
         Assert.True(await _data.IsInStock(id));
     }

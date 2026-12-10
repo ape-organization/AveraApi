@@ -210,7 +210,7 @@ namespace PharmacyAPI.Services
                     NameEn = x.NameEn,
                     NameAr = x.NameAr,
                     ImageUrl = x.ImageUrl,
-                    AlwaysAvailable = x.AlwaysAvailable,
+                    Availability = x.Availability,
                     Received = x.Received,
                     Sold = x.Sold,
                     Remaining = x.Received - x.Sold
@@ -257,7 +257,7 @@ namespace PharmacyAPI.Services
                     NameEn = p.NameEn,
                     NameAr = p.NameAr,
                     ImageUrl = p.ImageUrl,
-                    AlwaysAvailable = p.AlwaysAvailable,
+                    Availability = p.Availability,
                     Received = _context.StockTransactionItems
                         .Where(i => i.ProductId == p.Id)
                         .Sum(i => (int?)i.Quantity) ?? 0,
@@ -272,7 +272,7 @@ namespace PharmacyAPI.Services
             public string NameEn { get; init; } = string.Empty;
             public string NameAr { get; init; } = string.Empty;
             public string? ImageUrl { get; init; }
-            public bool AlwaysAvailable { get; init; }
+            public ProductAvailability Availability { get; init; }
             public int Received { get; init; }
             public int Sold { get; init; }
         }

@@ -35,13 +35,13 @@ namespace PharmacyAPI.Services
 
         // Can the client order it right now? Calculated in SQL on every
         // read, the same rule the checkout applies in OrderService:
-        //   admin switch on && (always available || received - sold > 0)
-        // (sold = every order that isn't cancelled).
+        //   always available || (by stock && received - sold > 0)
+        // (sold = every order that isn't cancelled; unavailable = never).
         // The projections below repeat it inline, since EF can't call
         // an expression from inside another one.
         private static readonly Expression<Func<Product, bool>> InStock =
-            p => p.IsAvailable &&
-                 (p.AlwaysAvailable ||
+            p => p.Availability == ProductAvailability.AlwaysAvailable ||
+                 (p.Availability == ProductAvailability.ByStock &&
                   (p.StockTransactionItems.Sum(i => (int?)i.Quantity) ?? 0) -
                   (p.OrderItems
                       .Where(i => i.Order.Status != OrderStatus.Cancelled)
@@ -446,8 +446,7 @@ namespace PharmacyAPI.Services
                     Price = dto.Price,
                     ActualPrice = dto.ActualPrice,
                     StockQuantity = dto.StockQuantity,
-                    IsAvailable = dto.IsAvailable,
-                    AlwaysAvailable = dto.AlwaysAvailable,
+                    Availability = dto.Availability,
                     DiscountPercentage = dto.DiscountPercentage,
                     BrandId = dto.BrandId,
                     ImageUrl = imageUrl,
@@ -472,7 +471,8 @@ namespace PharmacyAPI.Services
                 dto.Id = product.Id;
                 dto.ImageUrl = product.ImageUrl;
                 // No stock received yet: only orderable if always available.
-                dto.IsInStock = product.IsAvailable && product.AlwaysAvailable;
+                dto.IsInStock =
+                    product.Availability == ProductAvailability.AlwaysAvailable;
 
                 return dto;
             }
@@ -582,8 +582,7 @@ namespace PharmacyAPI.Services
                 product.Price = dto.Price;
                 product.ActualPrice = dto.ActualPrice;
                 product.StockQuantity = dto.StockQuantity;
-                product.IsAvailable = dto.IsAvailable ?? product.IsAvailable;
-                product.AlwaysAvailable = dto.AlwaysAvailable;
+                product.Availability = dto.Availability ?? product.Availability;
 
                 // A discount edited by hand is no longer the brand discount,
                 // so removing the brand discount must not overwrite it.
@@ -805,8 +804,8 @@ namespace PharmacyAPI.Services
                 ActualPrice = p.ActualPrice,
                 Price = p.Price,
                 // Same rule as InStock.
-                IsInStock = p.IsAvailable &&
-                    (p.AlwaysAvailable ||
+                IsInStock = p.Availability == ProductAvailability.AlwaysAvailable ||
+                    (p.Availability == ProductAvailability.ByStock &&
                      (p.StockTransactionItems.Sum(i => (int?)i.Quantity) ?? 0) -
                      (p.OrderItems
                          .Where(i => i.Order.Status != OrderStatus.Cancelled)
@@ -841,14 +840,13 @@ namespace PharmacyAPI.Services
                 Price = p.Price,
                 StockQuantity = p.StockQuantity,
                 // Same rule as InStock.
-                IsInStock = p.IsAvailable &&
-                    (p.AlwaysAvailable ||
+                IsInStock = p.Availability == ProductAvailability.AlwaysAvailable ||
+                    (p.Availability == ProductAvailability.ByStock &&
                      (p.StockTransactionItems.Sum(i => (int?)i.Quantity) ?? 0) -
                      (p.OrderItems
                          .Where(i => i.Order.Status != OrderStatus.Cancelled)
                          .Sum(i => (int?)i.Quantity) ?? 0) > 0),
-                IsAvailable = p.IsAvailable,
-                AlwaysAvailable = p.AlwaysAvailable,
+                Availability = p.Availability,
 
                 ImageUrl = p.ImageUrl,
 

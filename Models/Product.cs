@@ -22,19 +22,10 @@ namespace PharmacyAPI.Models
 
         // "In stock" isn't stored: it's calculated on every read
         // (see ProductService.InStock):
-        //   IsAvailable && (AlwaysAvailable || remaining stock > 0)
+        //   AlwaysAvailable, or ByStock with remaining stock > 0
 
-        /// <summary>
-        /// Admin switch: false takes the product off sale whatever the
-        /// stock, even when it is always available.
-        /// </summary>
-        public bool IsAvailable { get; set; } = true;
-
-        /// <summary>
-        /// Never marked out of stock and can be ordered even when the
-        /// remaining stock is zero (remaining may go negative).
-        /// </summary>
-        public bool AlwaysAvailable { get; set; } = false;
+        public ProductAvailability Availability { get; set; }
+            = ProductAvailability.ByStock;
 
         public string? ImageUrl { get; set; }
 

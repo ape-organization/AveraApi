@@ -184,8 +184,7 @@ namespace PharmacyAPI.Services
                     ActualPrice = p.ActualPrice,
                     DiscountPercentage = p.DiscountPercentage,
                     StockQuantity = p.StockQuantity,
-                    IsAvailable = p.IsAvailable,
-                    AlwaysAvailable = p.AlwaysAvailable
+                    Availability = p.Availability
                 })
                 .ToDictionaryAsync(p => p.Id, cancellationToken);
 
@@ -198,9 +197,10 @@ namespace PharmacyAPI.Services
                     $"المنتج {missingProductId} غير موجود.");
             }
 
-            // Switched off by the admin. The real stock is checked below;
+            // Taken off sale by the admin. The real stock is checked below;
             // together they're the same rule as ProductService.InStock.
-            var outOfStock = products.Values.FirstOrDefault(p => !p.IsAvailable);
+            var outOfStock = products.Values.FirstOrDefault(
+                p => p.Availability == ProductAvailability.Unavailable);
 
             if (outOfStock != null)
             {
@@ -231,7 +231,7 @@ namespace PharmacyAPI.Services
                 }
 
                 // Always-available products can be sold beyond the stock.
-                if (product.AlwaysAvailable)
+                if (product.Availability == ProductAvailability.AlwaysAvailable)
                     continue;
 
                 var available = remaining[requestedItem.ProductId];
@@ -592,7 +592,7 @@ namespace PharmacyAPI.Services
                     i.ProductId,
                     i.Quantity,
                     i.Product.NameAr,
-                    i.Product.AlwaysAvailable
+                    i.Product.Availability
                 })
                 .ToListAsync(cancellationToken);
 
@@ -615,7 +615,7 @@ namespace PharmacyAPI.Services
                     cancellationToken);
 
                 var shortItem = items
-                    .Where(i => !i.AlwaysAvailable)
+                    .Where(i => i.Availability != ProductAvailability.AlwaysAvailable)
                     .GroupBy(i => new { i.ProductId, i.NameAr })
                     .FirstOrDefault(g =>
                         g.Sum(i => i.Quantity) > remaining.GetValueOrDefault(g.Key.ProductId));

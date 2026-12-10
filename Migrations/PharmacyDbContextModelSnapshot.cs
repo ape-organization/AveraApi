@@ -566,8 +566,8 @@ namespace PharmacyAPI.Migrations
                     b.Property<decimal>("ActualPrice")
                         .HasColumnType("decimal(18,2)");
 
-                    b.Property<bool>("AlwaysAvailable")
-                        .HasColumnType("bit");
+                    b.Property<int>("Availability")
+                        .HasColumnType("int");
 
                     b.Property<int>("BrandId")
                         .HasColumnType("int");
@@ -591,9 +591,6 @@ namespace PharmacyAPI.Migrations
 
                     b.Property<string>("ImageUrl")
                         .HasColumnType("nvarchar(max)");
-
-                    b.Property<bool>("IsAvailable")
-                        .HasColumnType("bit");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");

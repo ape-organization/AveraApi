@@ -328,51 +328,56 @@ public class CatalogTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task In_stock_combines_the_admin_switch_always_available_and_real_stock()
+    public async Task In_stock_follows_the_availability_state()
     {
         var brandId = await _data.Brand();
         var name = TestData.Unique("p");
         var id = await _data.Product(brandId, name: name);
         await _data.Receive(id, 5);
 
-        async Task Save(bool? isAvailable, bool alwaysAvailable)
+        async Task Save(string? availability)
         {
-            using var form = TestData.ProductForm(name, brandId, 100, 60,
-                alwaysAvailable: alwaysAvailable, isAvailable: isAvailable);
+            using var form = TestData.ProductForm(name, brandId, 100, 60, availability: availability);
             await _admin.PutAsync($"/api/products/{id}", form).Expect(HttpStatusCode.NoContent);
         }
 
-        // Switched off: out of stock even with stock on hand, and even when always available.
-        await Save(false, alwaysAvailable: false);
+        // Unavailable: out of stock even with stock on hand, and can't be ordered.
+        await Save("Unavailable");
         Assert.False(await _data.IsInStock(id));
-        await Save(false, alwaysAvailable: true);
+        using (var client = api.CreateAnonymousClient())
+        {
+            await client.PostAsJsonAsync("/api/orders", TestData.OrderBody(TestData.NewPhone(), 100, (id, 1)))
+                .Expect(HttpStatusCode.BadRequest);
+        }
+
+        // Not sending it keeps it as it was (unavailable).
+        await Save(null);
         Assert.False(await _data.IsInStock(id));
 
-        // Not sending the switch keeps it as it was (off).
-        await Save(null, alwaysAvailable: false);
-        Assert.False(await _data.IsInStock(id));
-
-        // Switched on with stock: in stock; the admin list shows both values.
-        await Save(true, alwaysAvailable: false);
+        // By stock with stock on hand: in stock; the admin view shows the state.
+        await Save("ByStock");
         Assert.True(await _data.IsInStock(id));
         var admin = await (await _admin.GetAsync($"/api/products/{id}").Expect(HttpStatusCode.OK)).ReadJson();
-        Assert.True(admin.Bool("isAvailable"));
+        Assert.Equal("ByStock", admin.Str("availability"));
         Assert.True(admin.Bool("isInStock"));
 
         // Sell everything: out of stock, unless always available.
         await _data.SetStatus(await _data.Order(500, (id, 5)), "Confirmed");
         Assert.False(await _data.IsInStock(id));
-        await Save(true, alwaysAvailable: true);
+        await Save("AlwaysAvailable");
         Assert.True(await _data.IsInStock(id));
 
-        // A new product switched off can't be ordered even if always available.
-        var off = await _data.Product(brandId, alwaysAvailable: true);
-        Assert.True(await _data.IsInStock(off));
-        using (var form = TestData.ProductForm(TestData.Unique("p"), brandId, 100, 60, alwaysAvailable: true, isAvailable: false))
+        // The numeric value is accepted too (2 = Unavailable).
+        await Save("2");
+        Assert.False(await _data.IsInStock(id));
+
+        // A new product: unavailable is out of stock, always available is in stock.
+        using (var form = TestData.ProductForm(TestData.Unique("p"), brandId, 100, 60, availability: "Unavailable"))
         {
             var created = await (await _admin.PostAsync("/api/products", form).Expect(HttpStatusCode.Created)).ReadJson();
             Assert.False(await _data.IsInStock(created.Int("id")));
         }
+        Assert.True(await _data.IsInStock(await _data.Product(brandId, alwaysAvailable: true)));
     }
 
     [Fact]

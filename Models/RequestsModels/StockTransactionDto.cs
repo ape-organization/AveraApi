@@ -68,7 +68,7 @@ namespace PharmacyAPI.Models.RequestsModels
 
         public string? ImageUrl { get; set; }
 
-        public bool AlwaysAvailable { get; set; }
+        public ProductAvailability Availability { get; set; }
 
         /// <summary>
         /// Total quantity received through stock transactions.
