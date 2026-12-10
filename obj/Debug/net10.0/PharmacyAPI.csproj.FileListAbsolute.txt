@@ -532,4 +532,3 @@ G:\GitHub\AveraApi\obj\Debug\net10.0\refint\PharmacyAPI.dll
 G:\GitHub\AveraApi\obj\Debug\net10.0\PharmacyAPI.pdb
 G:\GitHub\AveraApi\obj\Debug\net10.0\PharmacyAPI.genruntimeconfig.cache
 G:\GitHub\AveraApi\obj\Debug\net10.0\ref\PharmacyAPI.dll
-G:\GitHub\AveraApi\obj\Debug\net10.0\staticwebassets.upToDateCheck.txt
