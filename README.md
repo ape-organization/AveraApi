@@ -256,7 +256,6 @@ docker run -p 8080:8080 \
 
 ## تقسيم الملفات
 
-```
 Controllers/            نقط الدخول (الـ endpoints)
 Services/               الـ business logic
 Services/Interfaces/    الـ interfaces
@@ -268,4 +267,3 @@ Data/                   الـ DbContext و OrderStatus
 Filters/                إخفاء التكلفة، معالجة الأخطاء، الـ rate limit
 Migrations/             تاريخ تغييرات الداتابيز
 tests/PharmacyAPI.Tests التستات (Unit + Api)
-```
