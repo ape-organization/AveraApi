@@ -121,7 +121,10 @@ builder.Services.AddCors(opt =>
                 "https://adminpinkyauradev.ape-org.com",
                 "https://e-commercedev.ape-org.com",
                 "https://avera.ape-org.com",
-                "https://adminavera.ape-org.com"
+                "https://adminavera.ape-org.com",
+                "https://averapreprod.ape-org.com",
+                "https://averapreprodadmin.ape-org.com",
+            
             )
         .AllowAnyHeader()
         .AllowAnyMethod()
