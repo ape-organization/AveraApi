@@ -1,286 +1,96 @@
 name: Auto Tag from .NET Project
 
-concurrency:
-  group: release-tag
-  cancel-in-progress: false
-
 on:
   push:
-    branches:
-      - main
-
+    branches: [main]
   pull_request:
-    types:
-      - opened
-      - synchronize
-      - closed
+    types: [opened, reopened, synchronize, closed]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+# Serialize writes to release tags, or to the same PR's snapshots.
+concurrency:
+  group: auto-tag-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+env:
+  PROJECT_PATH: PharmacyAPI.csproj
+  TEST_PROJECT: tests/PharmacyAPI.Tests/PharmacyAPI.Tests.csproj
+  DOTNET_NOLOGO: 'true'
 
 jobs:
-  auto-tag:
+  verify:
+    if: github.event_name == 'push' || github.event.action != 'closed'
     runs-on: ubuntu-latest
-
-    if: github.event_name == 'push' || github.event.pull_request.merged == false
-
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
 
-      - name: Restore dependencies
-        run: dotnet restore PharmacyAPI.csproj
+      - name: Restore API and test dependencies
+        run: dotnet restore "$TEST_PROJECT"
 
-      - name: Build project
-        run: dotnet build PharmacyAPI.csproj --configuration Release --no-restore
+      - name: Build API and tests
+        run: dotnet build "$TEST_PROJECT" -c Release --no-restore
 
-      - name: Get latest tag
-        id: get_tag
+      - name: Run tests
+        run: dotnet test "$TEST_PROJECT" -c Release --no-build
+
+      - name: Read version from the API project
+        id: version
         shell: bash
         run: |
-          latest=$(git describe --tags --abbrev=0 2>/dev/null || echo "0.0.0")
-
-          clean_latest=$(echo "$latest" | grep -oP '^\d+\.\d+\.\d+')
-
-          echo "latest=${clean_latest:-0.0.0}" >> $GITHUB_OUTPUT
-
-          echo "Latest clean tag: ${clean_latest:-0.0.0}"
-
-      - name: Extract version from .csproj
-        id: project_version
-        shell: bash
-        run: |
-
-          PROJECT_PATH=$(find . -name "*.csproj" | head -n 1)
-
-          echo "Project found: $PROJECT_PATH"
-
-          version=$(grep -oPm1 "(?<=<Version>)[^<]+" "$PROJECT_PATH")
-
-          if [ -z "$version" ]; then
-            version=$(grep -oPm1 "(?<=<VersionPrefix>)[^<]+" "$PROJECT_PATH")
-          fi
-
-          if [ -z "$version" ]; then
-            echo "No Version found in .csproj"
+          version=$(dotnet msbuild "$PROJECT_PATH" -nologo -getProperty:Version)
+          core=${version%-SNAPSHOT}
+          number='(0|[1-9][0-9]*)'
+          if [[ ! $core =~ ^$number\.$number\.$number$ ]]; then
+            echo "::error::Expected X.Y.Z or X.Y.Z-SNAPSHOT in $PROJECT_PATH."
             exit 1
           fi
+          echo "version=$core" >> "$GITHUB_OUTPUT"
 
-          echo "version=$version" >> $GITHUB_OUTPUT
-
-          echo "Project version: $version"
-
-      - name: Get branch name
-        id: branch
-        shell: bash
-        run: |
-
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-
-            raw_branch="${GITHUB_REF#refs/heads/}"
-
-          else
-
-            raw_branch="${{ github.head_ref }}"
-
-          fi
-
-          feature_name=$(echo "$raw_branch" \
-            | sed 's/^[^/]*\///' \
-            | sed 's/\//-/g')
-
-          echo "name=$feature_name" >> $GITHUB_OUTPUT
-
-          echo "Branch feature name: $feature_name"
-
-      - name: Calculate new tag
-        id: new_tag
-        shell: bash
-        run: |
-
-          latest=${{ steps.get_tag.outputs.latest }}
-
-          project_version=${{ steps.project_version.outputs.version }}
-
-          branch=${{ steps.branch.outputs.name }}
-
-          clean_project=${project_version%-SNAPSHOT}
-
-          IFS='.' read -r major minor patch <<< "$latest"
-
-          IFS='.' read -r p_major p_minor p_patch <<< "$clean_project"
-
-          if [[ "$major" == "$p_major" && "$minor" == "$p_minor" ]]; then
-
-            if [[ $p_patch -gt $patch ]]; then
-
-              patch=$p_patch
-
-            else
-
-              patch=$((patch + 1))
-
-            fi
-
-            base_tag="$major.$minor.$patch"
-
-          else
-
-            base_tag="$p_major.$p_minor.$p_patch"
-
-          fi
-
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-
-            new_tag="$base_tag"
-
-          else
-
-            new_tag="$base_tag-SNAPSHOT-$branch"
-
-          fi
-
-          echo "new_tag=$new_tag" >> $GITHUB_OUTPUT
-
-          echo "New tag: $new_tag"
-
-      - name: Create tag
-        shell: bash
-        run: |
-
-          git config user.name "github-actions"
-
-          git config user.email "github-actions@github.com"
-
-          TAG=${{ steps.new_tag.outputs.new_tag }}
-
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-
-            if git ls-remote --tags origin | grep -q "refs/tags/$TAG$"; then
-
-              echo "Tag $TAG already exists on remote. Skipping..."
-
-              exit 0
-
-            fi
-
-            git tag -a "$TAG" -m "Release $TAG"
-
-            git push origin "$TAG"
-
-          else
-
-            git push origin ":refs/snapshots/$TAG" 2>/dev/null || true
-
-            git update-ref "refs/snapshots/$TAG" HEAD
-
-            git push origin "refs/snapshots/$TAG"
-
-          fi
-
-      - name: Comment on PR with version
-        if: github.event_name == 'pull_request'
-
-        uses: actions/github-script@v7
-
-        with:
-          script: |
-
-            const tag = "${{ steps.new_tag.outputs.new_tag }}";
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: `**Tag created for this PR:** \`${tag}\``
-            });
-
-
-  delete-snapshot-tag:
-
+  publish:
+    needs: verify
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-
-    if: github.event_name == 'pull_request' && github.event.action == 'closed'
-
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Get snapshot tag to delete
-        id: snapshot_tag
-
+      - name: Publish release or PR snapshot
+        id: tag
         shell: bash
-
+        env:
+          PROJECT_VERSION: ${{ needs.verify.outputs.version }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          set -euo pipefail
+          git fetch --tags origin
+          # Use numeric release tags only. Ignore prereleases and unrelated tags.
+          release_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          latest=''
+          existing=''
+          while IFS= read -r candidate; do
+            [[ $candidate =~ $release_pattern ]] || continue
+            if [[ -z $latest ]]; then latest=$candidate; fi
+            if [[ -z $PR_NUMBER && $(git rev-list -1 "$candidate") == "$GITHUB_SHA" ]]; then
+              existing=$candidate
+              break
+            fi
+          done < <(git tag --sort=-version:refname)
 
-          raw_branch="${{ github.head_ref }}"
-
-          feature_name=$(echo "$raw_branch" \
-            | sed 's/^[^/]*\///' \
-            | sed 's/\//-/g')
-
-          snapshot_tag=$(git ls-remote origin 'refs/snapshots/*' \
-            | grep "SNAPSHOT-$feature_name$" \
-            | awk '{print $2}' \
-            | sed 's|refs/snapshots/||' \
-            | sort -V \
-            | tail -n 1)
-
-          echo "tag=$snapshot_tag" >> $GITHUB_OUTPUT
-
-          echo "Snapshot tag to delete: $snapshot_tag"
-
-      - name: Delete snapshot tag
-        if: steps.snapshot_tag.outputs.tag != ''
-
-        shell: bash
-
-        run: |
-
-          TAG="${{ steps.snapshot_tag.outputs.tag }}"
-
-          git push origin ":refs/snapshots/$TAG" 2>/dev/null || true
-
-          echo "Deleted snapshot: $TAG"
-
-      - name: Delete branch
-        shell: bash
-
-        run: |
-
-          git push origin --delete "${{ github.head_ref }}" 2>/dev/null || true
-
-          echo "Deleted branch: ${{ github.head_ref }}"
-
-      - name: Comment on PR tag deleted
-        if: steps.snapshot_tag.outputs.tag != ''
-
-        uses: actions/github-script@v7
-
-        with:
-          script: |
-
-            const tag = "${{ steps.snapshot_tag.outputs.tag }}";
-
-            const branch = "${{ github.head_ref }}";
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-
-              body: `**Snapshot tag deleted:** \`${tag}\`\n**Branch deleted:** \`${branch}\``
-            });
+          if [[ -n $existing ]]; then
+            echo "Commit already released as $existing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
